@@ -1,0 +1,24 @@
+# Compiled output
+lib/
+*.exe
+*.dll
+*.o
+*.ppu
+*.compiled
+*.or
+*.res.o
+
+# Lazarus IDE files
+*.lps
+*.bak
+backup/
+
+# User settings
+Mandelbulb3D.ini
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Build artifacts
+*.dbg
