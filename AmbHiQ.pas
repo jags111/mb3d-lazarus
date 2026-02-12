@@ -378,38 +378,21 @@ begin
 end;
 
 procedure FirstATlevelHiQ(PIA: TPCardinalArray; PsiLight: TPsiLight5; Leng: Integer);
-{var x: Integer;             //  eax                  edx                ecx
+var
+  x: Integer;
+  z: Cardinal;
 begin
     for x := 0 to Leng - 1 do
     begin
-      if PsiLight.Zpos < 32768 then   //edx+8
-        PIA[x] := (PCardinal(@PsiLight.RoughZposFine)^ and $FFFFFF00) shr 1
-      else PIA[x] := 0;
+      if PsiLight^.Zpos < 32768 then
+      begin
+        z := PCardinal(@PsiLight^.RoughZposFine)^ and $FFFFFF00;
+        PIA^[x] := z shr 1;
+      end
+      else
+        PIA^[x] := 0;
       Inc(PsiLight);
-    end;   }
-asm
-  push esi
-  dec  ecx
-  js   @@out
-  inc  ecx
-  add  edx, 8
-@@1:
-  cmp  word [edx], $8000
-  jnb  @@2
-  mov  esi, [edx-2]
-  and  esi, $ffffff00
-  shr  esi, 1
-  jmp  @@3
-@@2:
-  xor  esi, esi
-@@3:
-  mov  [eax], esi
-  add  edx, 18
-  add  eax, 4
-  dec  ecx
-  jnz  @@1
-@@out:
-  pop  esi
+    end;
 end;
 
 procedure SmoothH(PIA, SA: TPCardinalArray; ya, Step: Integer);
@@ -423,48 +406,19 @@ begin
       if b > ya then b := ya;
       PIA[x] := (PIA[x] + (SA[a] + PIA[b]) shr 1) shr 1;
     end;    }   //SA[x]             SA[b]
-asm
-  add  esp, -12
-  push ebx
-  push esi
-  push edi
-  mov  [ebp-8], ecx
-  mov  ebx, edx
-  mov  edi, [ebp+8]
-  mov  edx, ecx
-  test edx, edx
-  jl   @@2
-  inc  edx
-  mov  [ebp-12], edx
-  xor  esi, esi
-@@1:
-  mov  edx, esi
-  sub  edx, edi
-  test edx, edx
-  jnl  @@3
-  xor  edx, edx
-@@3:
-  mov  ecx, edi
-  add  ecx, esi
-  cmp  ecx, [ebp-8]
-  jle  @@4
-  mov  ecx, [ebp-8]
-@@4:
-  mov  ecx, [ebx+ecx*4]
-  add  ecx, [ebx+edx*4]
-  shr  ecx, 1
-  add  ecx, [eax]
-  shr  ecx, 1
-  mov  [eax], ecx
-  inc  esi
-  add  eax, 4
-  dec  dword [ebp-12]
-  jnz  @@1
-@@2:
-  pop  edi
-  pop  esi
-  pop  ebx
-  add  esp, 12
+var
+  x, a, b: Integer;
+  v: Cardinal;
+begin
+    for x := 0 to ya do
+    begin
+      a := x - Step;
+      if a < 0 then a := 0;
+      b := x + Step;
+      if b > ya then b := ya;
+      v := (SA^[a] + SA^[b]) shr 1;
+      PIA^[x] := (PIA^[x] + v) shr 1;
+    end;
 end;
 
 procedure SmoothV(PIA, SA: TPCardinalArray; ye, Step, wid: Integer);
@@ -480,48 +434,23 @@ begin
       PIA[ya] := (SA[y] + (SA[a] + SA[b]) shr 1) shr 1;
       Inc(ya, wid); //PIA[ya]
     end;               }
-asm
-  add  esp, -12
-  push ebx
-  push esi
-  push edi
-  mov  [ebp-8], ecx
-  mov  ebx, edx
-  mov  edi, [ebp+12]
-  mov  edx, ecx
-  test edx, edx
-  jl   @@2
-  inc  edx
-  mov  [ebp-12], edx
-  xor  esi, esi
-@@1:
-  mov  edx, esi
-  sub  edx, edi
-  test edx, edx
-  jnl  @@3
-  xor  edx, edx
-@@3:
-  mov  ecx, edi
-  add  ecx, esi
-  cmp  ecx, [ebp-8]
-  jle  @@4
-  mov  ecx, [ebp-8]
-@@4:
-  mov  ecx, [ebx+ecx*4]
-  add  ecx, [ebx+edx*4]
-  shr  ecx, 1
-  add  ecx, [eax]
-  shr  ecx, 1
-  mov  [eax], ecx
-  inc  esi
-  add  eax, dword [ebp+8]
-  dec  dword [ebp-12]
-  jnz  @@1
-@@2:
-  pop  edi
-  pop  esi
-  pop  ebx
-  add  esp, 12
+var
+  y, a, b, ya, stride: Integer;
+  v: Cardinal;
+begin
+    if wid <= 0 then Exit;
+    stride := wid div SizeOf(Cardinal);
+    ya := 0;
+    for y := 0 to ye do
+    begin
+      a := y - Step;
+      if a < 0 then a := 0;
+      b := y + Step;
+      if b > ye then b := ye;
+      v := (SA^[a] + SA^[b]) shr 1;
+      PIA^[ya] := (SA^[y] + v) shr 1;
+      Inc(ya, stride);
+    end;
 end;
 
 procedure NextATlevelHiQ(PIA: TPCardinalArray; Wid, Hei, Step: Integer);
@@ -549,31 +478,30 @@ end;
 procedure MinSI(var SI: SmallInt; var i: Integer);
 //begin             //  eax            edx
 //  if SI < i then if i > 32767 then SI := 32767 else SI := i;
-asm
-  movsx ecx, word [eax]
-  cmp  ecx, [edx]
-  jnl  @@1
-  cmp  dword [edx], $7FFF
-  jl   @@2
-  mov  word [eax], $7FFF
-  ret
-@@2:
-  mov  edx, [edx]
-  mov  word [eax], dx
-@@1:
+begin
+  if SI < i then
+  begin
+    if i > 32767 then
+      SI := 32767
+    else
+      SI := i;
+  end;
 end;
 
 function NotOnlyBackGround4(p: Pointer): Integer;
 //begin                      // eax
 //    Result := (PCardinal(p)^ and PCardinal(Integer(p) + 18)^ and
 // PCardinal(Integer(p) + 36)^ and PCardinal(Integer(p) + 54)^) and $80000000;
-asm
-  mov  edx, [eax]
-  and  edx, [eax + 18]
-  and  edx, [eax + 36]
-  and  edx, [eax + 54]
-  and  edx, $80000000
-  mov  eax, edx
+var
+  base: PByte;
+  v: Cardinal;
+begin
+  base := PByte(p);
+  v := PCardinal(base)^
+    and PCardinal(base + SizeOf(TSiLight5))^
+    and PCardinal(base + 2 * SizeOf(TSiLight5))^
+    and PCardinal(base + 3 * SizeOf(TSiLight5))^;
+  Result := Integer(v and $80000000);
 end;
 
 procedure MakeZP4(p: Pointer; var zp: array of Integer);
@@ -582,23 +510,13 @@ procedure MakeZP4(p: Pointer; var zp: array of Integer);
     zp[1] := ((PCardinal(Integer(p) + 18)^ and $FFFFFF00) shr 1);
     zp[2] := ((PCardinal(Integer(p) + 36)^ and $FFFFFF00) shr 1);
     zp[3] := ((PCardinal(Integer(p) + 54)^ and $FFFFFF00) shr 1); }
-asm
-  mov  ecx, [eax]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx], ecx
-  mov  ecx, [eax + 18]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 4], ecx
-  mov  ecx, [eax + 36]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 8], ecx
-  mov  ecx, [eax + 54]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 12], ecx
+var
+  base: PByte;
+  i: Integer;
+begin
+  base := PByte(p);
+  for i := 0 to 3 do
+    zp[i] := (PCardinal(base + i * SizeOf(TSiLight5))^ and $FFFFFF00) shr 1;
 end;
 
 procedure TAmbHiQCalc.Execute;
@@ -1395,122 +1313,6 @@ begin
             zp := (PCardinal(PsiLightW)^ and $FFFFFF00) shr 1;
             PS := @ATdirSteps[0]; //L
             psm := @AngMaxArr^[apos][0];
-            if SupportSSE then   //13sek ambsh artifacts testfile,  18s with border reflection   16s with BR up to half width/height
-            asm                                                                               //~13s with 3 steps
-                push  eax
-                push  ebx
-                push  ecx
-                push  edx
-                push  esi
-                push  edi
-                mov   esi, PATL
-                mov   edx, psm
-                mov   edi, seed
-                mov   iDir, 31
-                xorps   xmm2, xmm2
-                xorps   xmm3, xmm3
-                xorps   xmm4, xmm4
-                movss   xmm5, sAbs
-                xorps   xmm6, xmm6
-                xorps   xmm7, xmm7
-                movlps  xmm4, ssub     //xmm4 = ssub
-                movlps  xmm7, sstep    //xmm7 = sstep
-    @foriDir:   mov   eax, PS
-                movlps  xmm6, [eax]    //xmm6 = PS[0,1]
-                movlps  xmm2, sMinRad
-                movaps  xmm1, xmm6
-                mulps   xmm1, xmm2
-                subps   xmm1, xmm4     //sxy-ssub
-                mov   eax, StepCount
-                mov   sc, eax
-    @while:     imul  edi, $000343FD
-                add   edi, $269EC3
-                mov   eax, edi
-                movaps  xmm0, xmm1
-                shr   eax, 10
-                CVTSS2SI ecx, xmm0     //x2
-                mov   ebx, eax
-                and   ebx, iand
-                add   ecx, ebx
-                shufps  xmm0, xmm0, 1
-                shr   eax, 6
-                CVTSS2SI ebx, xmm0     //y2
-                and   eax, iand
-                add   ebx, eax
-                push ecx
-                mov  eax, ebx
-                imul ecx, ecx
-                imul eax, eax
-                add  eax, ecx
-                pop  ecx
-                test eax, eax
-                jz   @skip
-                CVTSI2SS xmm2, eax
-                add   ecx, dword [xy]
-                add   ebx, dword [xy + 4]
-                test  ecx, ecx    //reflection at borders
-                jns   @@1
-                neg   ecx
-                cmp   ecx, WLo
-                jge   @endwhile
-                jmp   @@2
-           @@1: cmp   ecx, MWidth
-                jl    @@2
-                sub   ecx, MW2
-                neg   ecx
-                cmp   ecx, WHi
-                jl    @endwhile
-           @@2: test  ebx, ebx
-                jns   @@3
-                neg   ebx
-                cmp   ebx, HLo
-                jge   @endwhile
-                jmp   @con
-           @@3: cmp   ebx, MHeight
-                jl    @con
-                sub   ebx, MH2
-                neg   ebx
-                cmp   ebx, HHi
-                jl    @endwhile
-          @con: imul  ebx, MWidth
-                add   ebx, ecx
-                mov   eax, [esi + ebx * 4]  //PATL^[y2 * MWidth + x2]
-                sub   eax, zp
-                CVTSI2SS xmm0, eax
-                RSQRTSS xmm2, xmm2
-                mulss   xmm0, xmm2   //st
-                movss   xmm3, xmm0   
-                andps   xmm0, xmm5
-                mulss   xmm3, sit
-                addss   xmm0, sZRT
-                mulss   xmm3, sZRT
-                rcpss   xmm0, xmm0
-                mulss   xmm3, xmm0
-                minss   xmm3, s32767
-                maxss   xmm3, sm32768
-                CVTSS2SI eax, xmm3   //it := Round(st * sZRT * sit / (sZRT + Abs(st)) );
-                mov   ecx, iDir
-                cmp   ax, word [edx + ecx * 2]
-                jle   @skip
-                mov   word [edx + ecx * 2], ax
-      @skip:    movaps xmm3, xmm7   //sstep
-                mulps  xmm3, xmm6   //DirXY
-                addps  xmm1, xmm3   //sx,sy
-  //    @skip:    addps   xmm1, xmm6   //sx,sy
-                dec   sc
-                jnz   @while
-  @endwhile:    add   PS, 8
-                dec   iDir
-                jns   @foriDir
-                mov   seed, edi
-                pop   edi
-                pop   esi
-                pop   edx
-                pop   ecx
-                pop   ebx
-                pop   eax
-            end
-            else
             begin
               for iDir := 0 to 31 do     //22sek ambsh artifacts testfile    26-27sek with border reflection d2
               begin
@@ -1657,120 +1459,6 @@ begin
             zp := (PCardinal(PsiLightW)^ and $FFFFFF00) shr 1;
             PS := @ATdirSteps[0]; //L
             psm := @AngMaxArr^[apos][0];
-            if SupportSSE then   //13sek ambsh artifacts testfile,  18s with border reflection   16s with BR up to half width/height
-            asm                                                                               //~13s with 3 steps
-                push  eax
-                push  ebx
-                push  ecx
-                push  edx
-                push  esi
-                push  edi
-                mov   esi, PATL
-                mov   edx, psm
-                mov   edi, seed
-                mov   iDir, 31
-                xorps   xmm2, xmm2
-                xorps   xmm3, xmm3
-                xorps   xmm4, xmm4
-                movss   xmm5, sAbs
-                xorps   xmm6, xmm6
-                xorps   xmm7, xmm7
-                movlps  xmm4, ssub     //xmm4 = ssub
-                movlps  xmm7, sstep    //xmm7 = sstep
-    @foriDir:   mov   eax, PS
-                movlps  xmm6, [eax]    //xmm6 = PS[0,1]
-                movlps  xmm2, sMinRad
-                movaps  xmm1, xmm6
-                mulps   xmm1, xmm2
-                subps   xmm1, xmm4     //sxy-ssub
-                mov   eax, StepCount
-                mov   sc, eax
-    @while:     imul  edi, $000343FD
-                add   edi, $269EC3
-                mov   eax, edi
-                movaps  xmm0, xmm1
-                shr   eax, 10
-                CVTSS2SI ecx, xmm0     //x2
-                mov   ebx, eax
-                and   ebx, iand
-                add   ecx, ebx
-                shufps  xmm0, xmm0, 1
-                shr   eax, 6
-                CVTSS2SI ebx, xmm0     //y2
-                and   eax, iand
-                add   ebx, eax
-                push ecx
-                mov  eax, ebx
-                imul ecx, ecx
-                imul eax, eax
-                add  eax, ecx
-                pop  ecx
-                test eax, eax
-                jz   @skip
-                CVTSI2SS xmm2, eax
-                add   ecx, dword [xy]
-                add   ebx, dword [xy + 4]
-                test ecx, ecx    // reflection at borders
-                jns  @@1
-                add  ecx, MWidth
-                test ecx, ecx
-                jns  @@2
-                jmp  @endwhile
-           @@1: cmp  ecx, MWidth
-                jl   @@2
-                sub  ecx, MWidth
-                cmp  ecx, MWidth
-                jnl  @endwhile
-           @@2: test  ebx, ebx
-                jns   @@3
-                neg   ebx
-                cmp   ebx, HLo
-                jge   @endwhile
-                jmp   @con
-           @@3: cmp   ebx, MHeight
-                jl    @con
-                sub   ebx, MH2
-                neg   ebx
-                cmp   ebx, HHi
-                jl    @endwhile
-          @con: imul  ebx, MWidth
-                add   ebx, ecx
-                mov   eax, [esi + ebx * 4]  //PATL^[y2 * MWidth + x2]
-                sub   eax, zp
-                CVTSI2SS xmm0, eax
-                RSQRTSS xmm2, xmm2
-                mulss   xmm0, xmm2   //st
-                movss   xmm3, xmm0
-                andps   xmm0, xmm5
-                mulss   xmm3, sit
-                addss   xmm0, sZRT
-                mulss   xmm3, sZRT
-                rcpss   xmm0, xmm0
-                mulss   xmm3, xmm0
-                minss   xmm3, s32767
-                maxss   xmm3, sm32768
-                CVTSS2SI eax, xmm3   //it := Round(st * sZRT * sit / (sZRT + Abs(st)) );
-                mov   ecx, iDir
-                cmp   ax, word [edx + ecx * 2]
-                jle   @skip
-                mov   word [edx + ecx * 2], ax
-      @skip:    movaps xmm3, xmm7   //sstep
-                mulps  xmm3, xmm6   //DirXY
-                addps  xmm1, xmm3   //sx,sy
-                dec   sc
-                jnz   @while
-  @endwhile:    add   PS, 8
-                dec   iDir
-                jns   @foriDir
-                mov   seed, edi
-                pop   edi
-                pop   esi
-                pop   edx
-                pop   ecx
-                pop   ebx
-                pop   eax
-            end
-            else
             begin
               for iDir := 0 to 31 do     //22sek ambsh artifacts testfile    26-27sek with border reflection d2
               begin
@@ -2000,123 +1688,6 @@ begin
             zp := (PCardinal(PsiLightW)^ and $FFFFFF00) shr 1;
             PS := @ATdirSteps[0];
             PSI := TPSmallintArray(@AngMaxArr^[apos][0]);
-            if SupportSSE then
-            asm
-                push eax
-                push ebx
-                push ecx
-                push edx
-                push esi
-                push edi
-                mov  esi, PATL
-                mov  edx, PSI
-                mov  edi, seed
-                mov  iDir, 31
-                xorps  xmm1, xmm1
-                xorps  xmm2, xmm2
-                xorps  xmm3, xmm3
-                xorps  xmm4, xmm4
-                xorps  xmm5, xmm5
-                xorps  xmm6, xmm6
-                movlps xmm4, ssub     //xmm4 = ssub
-                movlps xmm5, sstep    //xmm5 = sstep
-            //    movss  xmm7, sm32768
-    @foriDir:   mov  eax, PS
-                movlps xmm1, sMinRad  //                 (1.2 at stepw1)
-                movlps xmm6, [eax]    //xmm6 = PS[0,1]
-                mulps  xmm1, xmm6
-                subps  xmm1, xmm4     //sxy-ssub        (-0,5 at stepw1)
-                mov  eax, StepCount
-                mov  sc, eax
-   @while:      imul edi, $000343FD
-                add  edi, $269EC3
-                mov  eax, edi
-                movaps xmm0, xmm1     //sx, sy
-                shr  eax, 10
-                CVTSS2SI ecx, xmm0
-                mov  ebx, eax
-                and  ebx, iand
-                add  ecx, ebx
-                shufps xmm0, xmm0, 1
-                shr  eax, 6
-                CVTSS2SI ebx, xmm0
-                and  eax, iand
-                add  ebx, eax
-
-                push ecx
-                mov  eax, ebx
-                imul ecx, ecx
-                imul eax, eax
-                add  eax, ecx
-                pop  ecx
-                test eax, eax
-                jz   @skip
-                CVTSI2SS xmm2, eax
-
-                add  ecx, dword [xy]
-                add  ebx, dword [xy+4]
-                test ecx, ecx    // reflection at borders
-                jns  @@1
-                neg  ecx
-                cmp  ecx, WLo
-                jge  @endwhile
-                jmp  @@2
-           @@1: cmp  ecx, MWidth
-                jl   @@2
-                sub  ecx, MW2
-                neg  ecx
-                cmp  ecx, WHi
-                jl   @endwhile
-           @@2: test ebx, ebx
-                jns  @@3
-                neg  ebx
-                cmp  ebx, HLo
-                jge  @endwhile
-                jmp  @con
-           @@3: cmp  ebx, MHeight
-                jl   @con
-                sub  ebx, MH2
-                neg  ebx
-                cmp  ebx, HHi
-                jl   @endwhile
-          @con: imul ebx, MWidth
-                add  ebx, ecx
-                mov  eax, [esi + ebx * 4]  //PATL^[y2 * MWidth + x2]
-                sub  eax, zp
-                CVTSI2SS xmm0, eax     // (CVTPI2PS=sse, 2 int to single)
-                RSQRTSS xmm2, xmm2
-                mulss  xmm0, xmm2   //st := (PATL^[y2 * MWidth + x2] - zp) / Sqrt(st);
-                movss  xmm3, xmm0
-                mulss  xmm0, xmm0
-                mulss  xmm3, sit
-                addss  xmm0, sZRT
-                mulss  xmm3, sZRT
-                rcpss  xmm0, xmm0
-                mulss  xmm3, xmm0
-                minss  xmm3, s32767
-                maxss  xmm3, sm32768
-                CVTSS2SI eax, xmm3   //it := Round(st * sit * sZRT / (st * st + sZRT));
-                mov  ecx, iDir
-                cmp  ax, word [edx + ecx * 2]
-                jle  @skip
-                mov  word [edx + ecx * 2], ax
-      @skip:    movaps xmm3, xmm5   //sstep
-                mulps  xmm3, xmm6   //DirXY
-                addps  xmm1, xmm3   //sx,sy
-                dec  sc
-                jnz  @while
-    @endwhile:  add  PS, 8
-                dec  iDir
-                jns  @foriDir
-                mov  seed, edi
-                pop  edi
-                pop  esi
-                pop  edx
-                pop  ecx
-                pop  ebx
-                pop  eax
-            end
-            else
             begin
               for iDir := 0 to 31 do
               begin
@@ -2250,121 +1821,6 @@ begin
             zp := (PCardinal(PsiLightW)^ and $FFFFFF00) shr 1;
             PS := @ATdirSteps[0];
             PSI := TPSmallintArray(@AngMaxArr^[apos][0]);
-            if SupportSSE then
-            asm
-                push eax
-                push ebx
-                push ecx
-                push edx
-                push esi
-                push edi
-                mov  esi, PATL
-                mov  edx, PSI
-                mov  edi, seed
-                mov  iDir, 31
-                xorps  xmm1, xmm1
-                xorps  xmm2, xmm2
-                xorps  xmm3, xmm3
-                xorps  xmm4, xmm4
-                xorps  xmm5, xmm5
-                xorps  xmm6, xmm6
-                movlps xmm4, ssub     //xmm4 = ssub
-                movlps xmm5, sstep    //xmm5 = sstep
-    @foriDir:   mov  eax, PS
-                movlps xmm1, sMinRad  //                 (1.2 at stepw1)
-                movlps xmm6, [eax]    //xmm6 = PS[0,1]
-                mulps  xmm1, xmm6
-                subps  xmm1, xmm4     //sxy-ssub        (-0,5 at stepw1)
-                mov  eax, StepCount
-                mov  sc, eax
-   @while:      imul edi, $000343FD
-                add  edi, $269EC3
-                mov  eax, edi
-                movaps xmm0, xmm1     //sx, sy
-                shr  eax, 10
-                CVTSS2SI ecx, xmm0
-                mov  ebx, eax
-                and  ebx, iand
-                add  ecx, ebx
-                shufps xmm0, xmm0, 1
-                shr  eax, 6
-                CVTSS2SI ebx, xmm0
-                and  eax, iand
-                add  ebx, eax
-
-                push ecx
-                mov  eax, ebx
-                imul ecx, ecx
-                imul eax, eax
-                add  eax, ecx
-                pop  ecx
-                test eax, eax
-                jz   @skip
-                CVTSI2SS xmm2, eax
-
-                add  ecx, dword [xy]
-                add  ebx, dword [xy+4]
-                test ecx, ecx    // reflection at borders
-                jns  @@1
-                add  ecx, MWidth
-                test ecx, ecx
-                jns  @@2
-                jmp  @endwhile
-           @@1: cmp  ecx, MWidth
-                jl   @@2
-                sub  ecx, MWidth
-                cmp  ecx, MWidth
-                jnl  @endwhile
-           @@2: test ebx, ebx
-                jns  @@3
-                neg  ebx
-                cmp  ebx, HLo
-                jge  @endwhile
-                jmp  @con
-           @@3: cmp  ebx, MHeight
-                jl   @con
-                sub  ebx, MH2
-                neg  ebx
-                cmp  ebx, HHi
-                jl   @endwhile
-          @con: imul ebx, MWidth
-                add  ebx, ecx
-                mov  eax, [esi + ebx * 4]  //PATL^[y2 * MWidth + x2]
-                sub  eax, zp
-                CVTSI2SS xmm0, eax     // (CVTPI2PS=sse, 2 int to single)
-                RSQRTSS xmm2, xmm2
-                mulss  xmm0, xmm2   //st := (PATL^[y2 * MWidth + x2] - zp) / Sqrt(st);
-                movss  xmm3, xmm0
-                mulss  xmm0, xmm0
-                mulss  xmm3, sit
-                addss  xmm0, sZRT
-                mulss  xmm3, sZRT
-                rcpss  xmm0, xmm0
-                mulss  xmm3, xmm0
-                minss  xmm3, s32767
-                maxss  xmm3, sm32768
-                CVTSS2SI eax, xmm3   //it := Round(st * sit * sZRT / (st * st + sZRT));
-                mov  ecx, iDir
-                cmp  ax, word [edx + ecx * 2]
-                jle  @skip
-                mov  word [edx + ecx * 2], ax
-      @skip:    movaps xmm3, xmm5   //sstep
-                mulps  xmm3, xmm6   //DirXY
-                addps  xmm1, xmm3   //sx,sy
-                dec  sc
-                jnz  @while
-    @endwhile:  add  PS, 8
-                dec  iDir
-                jns  @foriDir
-                mov  seed, edi
-                pop  edi
-                pop  esi
-                pop  edx
-                pop  ecx
-                pop  ebx
-                pop  eax
-            end
-            else
             begin
               for iDir := 0 to 31 do
               begin

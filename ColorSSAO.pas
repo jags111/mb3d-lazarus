@@ -361,38 +361,21 @@ begin
 end;
 
 procedure FirstATlevelCAO(PIA: TPCardinalArray; PsiLight: TPsiLight5; Leng: Integer);
-{var x: Integer;             //  eax                  edx                ecx
+var
+  x: Integer;
+  z: Cardinal;
 begin
     for x := 0 to Leng - 1 do
     begin
-      if PsiLight.Zpos < 32768 then   //edx+8
-        PIA[x] := (PCardinal(@PsiLight.RoughZposFine)^ and $FFFFFF00) shr 1
-      else PIA[x] := 0;
+      if PsiLight^.Zpos < 32768 then
+      begin
+        z := PCardinal(@PsiLight^.RoughZposFine)^ and $FFFFFF00;
+        PIA^[x] := z shr 1;
+      end
+      else
+        PIA^[x] := 0;
       Inc(PsiLight);
-    end;   }
-asm
-  push esi
-  dec  ecx
-  js   @@out
-  inc  ecx
-  add  edx, 8
-@@1:
-  cmp  word [edx], $8000
-  jnb  @@2
-  mov  esi, [edx-2]
-  and  esi, $ffffff00
-  shr  esi, 1
-  jmp  @@3
-@@2:
-  xor  esi, esi
-@@3:
-  mov  [eax], esi
-  add  edx, 18
-  add  eax, 4
-  dec  ecx
-  jnz  @@1
-@@out:
-  pop  esi
+    end;
 end;
 
 procedure SmoothH(PIA, SA: TPCardinalArray; ya, Step: Integer);
@@ -406,48 +389,19 @@ begin
       if b > ya then b := ya;
       PIA[x] := (PIA[x] + (SA[a] + PIA[b]) shr 1) shr 1;
     end;    }   //SA[x]             SA[b]
-asm
-  add  esp, -12
-  push ebx
-  push esi
-  push edi
-  mov  [ebp-8], ecx
-  mov  ebx, edx
-  mov  edi, [ebp+8]
-  mov  edx, ecx
-  test edx, edx
-  jl   @@2
-  inc  edx
-  mov  [ebp-12], edx
-  xor  esi, esi
-@@1:
-  mov  edx, esi
-  sub  edx, edi
-  test edx, edx
-  jnl  @@3
-  xor  edx, edx
-@@3:
-  mov  ecx, edi
-  add  ecx, esi
-  cmp  ecx, [ebp-8]
-  jle  @@4
-  mov  ecx, [ebp-8]
-@@4:
-  mov  ecx, [ebx+ecx*4]
-  add  ecx, [ebx+edx*4]
-  shr  ecx, 1
-  add  ecx, [eax]
-  shr  ecx, 1
-  mov  [eax], ecx
-  inc  esi
-  add  eax, 4
-  dec  dword [ebp-12]
-  jnz  @@1
-@@2:
-  pop  edi
-  pop  esi
-  pop  ebx
-  add  esp, 12
+var
+  x, a, b: Integer;
+  v: Cardinal;
+begin
+    for x := 0 to ya do
+    begin
+      a := x - Step;
+      if a < 0 then a := 0;
+      b := x + Step;
+      if b > ya then b := ya;
+      v := (SA^[a] + SA^[b]) shr 1;
+      PIA^[x] := (PIA^[x] + v) shr 1;
+    end;
 end;
 
 procedure SmoothV(PIA, SA: TPCardinalArray; ye, Step, wid: Integer);
@@ -463,48 +417,23 @@ begin
       PIA[ya] := (SA[y] + (SA[a] + SA[b]) shr 1) shr 1;
       Inc(ya, wid); //PIA[ya]
     end;               }
-asm
-  add  esp, -12
-  push ebx
-  push esi
-  push edi
-  mov  [ebp-8], ecx
-  mov  ebx, edx
-  mov  edi, [ebp+12]
-  mov  edx, ecx
-  test edx, edx
-  jl   @@2
-  inc  edx
-  mov  [ebp-12], edx
-  xor  esi, esi
-@@1:
-  mov  edx, esi
-  sub  edx, edi
-  test edx, edx
-  jnl  @@3
-  xor  edx, edx
-@@3:
-  mov  ecx, edi
-  add  ecx, esi
-  cmp  ecx, [ebp-8]
-  jle  @@4
-  mov  ecx, [ebp-8]
-@@4:
-  mov  ecx, [ebx+ecx*4]
-  add  ecx, [ebx+edx*4]
-  shr  ecx, 1
-  add  ecx, [eax]
-  shr  ecx, 1
-  mov  [eax], ecx
-  inc  esi
-  add  eax, dword [ebp+8]
-  dec  dword [ebp-12]
-  jnz  @@1
-@@2:
-  pop  edi
-  pop  esi
-  pop  ebx
-  add  esp, 12
+var
+  y, a, b, ya, stride: Integer;
+  v: Cardinal;
+begin
+    if wid <= 0 then Exit;
+    stride := wid div SizeOf(Cardinal);
+    ya := 0;
+    for y := 0 to ye do
+    begin
+      a := y - Step;
+      if a < 0 then a := 0;
+      b := y + Step;
+      if b > ye then b := ye;
+      v := (SA^[a] + SA^[b]) shr 1;
+      PIA^[ya] := (SA^[y] + v) shr 1;
+      Inc(ya, stride);
+    end;
 end;
 
 procedure NextATlevelCAO(PIA: TPCardinalArray; Wid, Hei, Step: Integer);
@@ -532,31 +461,30 @@ end;
 procedure MinSI(var SI: SmallInt; var i: Integer);
 //begin             //  eax            edx
 //  if SI < i then if i > 32767 then SI := 32767 else SI := i;
-asm
-  movsx ecx, word [eax]
-  cmp  ecx, [edx]
-  jnl  @@1
-  cmp  dword [edx], $7FFF
-  jl   @@2
-  mov  word [eax], $7FFF
-  ret
-@@2:
-  mov  edx, [edx]
-  mov  word [eax], dx
-@@1:
+begin
+  if SI < i then
+  begin
+    if i > 32767 then
+      SI := 32767
+    else
+      SI := i;
+  end;
 end;
 
 function NotOnlyBackGround4(p: Pointer): Integer;
 //begin                      // eax
 //    Result := (PCardinal(p)^ and PCardinal(Integer(p) + 18)^ and
 // PCardinal(Integer(p) + 36)^ and PCardinal(Integer(p) + 54)^) and $80000000;
-asm
-  mov  edx, [eax]
-  and  edx, [eax + 18]
-  and  edx, [eax + 36]
-  and  edx, [eax + 54]
-  and  edx, $80000000
-  mov  eax, edx
+var
+  base: PByte;
+  v: Cardinal;
+begin
+  base := PByte(p);
+  v := PCardinal(base)^
+    and PCardinal(base + SizeOf(TSiLight5))^
+    and PCardinal(base + 2 * SizeOf(TSiLight5))^
+    and PCardinal(base + 3 * SizeOf(TSiLight5))^;
+  Result := Integer(v and $80000000);
 end;
 
 procedure MakeZP4(p: Pointer; var zp: array of Integer);
@@ -565,23 +493,13 @@ procedure MakeZP4(p: Pointer; var zp: array of Integer);
     zp[1] := ((PCardinal(Integer(p) + 18)^ and $FFFFFF00) shr 1);
     zp[2] := ((PCardinal(Integer(p) + 36)^ and $FFFFFF00) shr 1);
     zp[3] := ((PCardinal(Integer(p) + 54)^ and $FFFFFF00) shr 1); }
-asm
-  mov  ecx, [eax]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx], ecx
-  mov  ecx, [eax + 18]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 4], ecx
-  mov  ecx, [eax + 36]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 8], ecx
-  mov  ecx, [eax + 54]
-  and  ecx, $FFFFFF00
-  shr  ecx, 1
-  mov  [edx + 12], ecx
+var
+  base: PByte;
+  i: Integer;
+begin
+  base := PByte(p);
+  for i := 0 to 3 do
+    zp[i] := (PCardinal(base + i * SizeOf(TSiLight5))^ and $FFFFFF00) shr 1;
 end;
 
 procedure TColorSSAOcalc.Execute;

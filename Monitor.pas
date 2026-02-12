@@ -128,10 +128,11 @@ function MonitorComponent(Component: TComponent): Boolean;
 var
   Addr: Cardinal;
 begin
-  asm
-    mov eax,[ebp+4]
-    mov Addr,eax
-  end;
+  {$IFDEF FPC}
+  Addr := Cardinal(PtrUInt(get_caller_addr(get_frame)));
+  {$ELSE}
+  Addr := Cardinal(PtrUInt(ReturnAddress));
+  {$ENDIF}
   Result:=True;
   TComponentMonitor.Create(Component,Addr);
 end;
@@ -174,10 +175,11 @@ constructor TMonitorObject.Create;
 var
   Addr: Cardinal;
 begin
-  asm
-    mov eax,[ebp+4]
-    mov Addr,eax
-  end;
+  {$IFDEF FPC}
+  Addr := Cardinal(PtrUInt(get_caller_addr(get_frame)));
+  {$ELSE}
+  Addr := Cardinal(PtrUInt(ReturnAddress));
+  {$ENDIF}
   inherited;
   Sync.Acquire;
   try
@@ -213,10 +215,11 @@ procedure GetMem(var P; Size: Integer);
 var
   Addr: Cardinal;
 begin
-  asm
-    mov eax,[ebp+4]
-    mov Addr,eax
-  end;
+  {$IFDEF FPC}
+  Addr := Cardinal(PtrUInt(get_caller_addr(get_frame)));
+  {$ELSE}
+  Addr := Cardinal(PtrUInt(ReturnAddress));
+  {$ENDIF}
   System.GetMem(Pointer(P),Size);
   Sync.Acquire;
   try

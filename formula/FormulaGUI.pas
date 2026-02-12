@@ -563,6 +563,9 @@ begin
         begin
           E.Text := FloatToStr(dOptionValue[i]);
           L.Caption := PTCustomFormula(Mand3DForm.MHeader.PHCustomF[t]).sOptionStrings[i];
+          L.AutoSize := True;
+          L.Alignment := taRightJustify;
+          L.Left := E.Left - L.Width - 6;
         end;
       end;
       Panel3.Visible := TabControl2.TabIndex = 2;

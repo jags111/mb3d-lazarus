@@ -4,7 +4,8 @@ unit FileHandling;
 
 interface
 
-uses Windows, LightAdjust, SysUtils, Graphics, FPImage, FPWriteJPEG, IntfGraphics,
+uses Windows, LightAdjust, SysUtils, Graphics, FPImage, FPWriteJPEG, FPWritePNG,
+     IntfGraphics,
      TypeDefinitions, pngimage, SyncObjs, Classes, Controls, Dialogs, ExtDlgs{$IFNDEF FPC}, Themes{$ENDIF};
 
 procedure LoadFullM3I(var Header: TMandHeader10; Filename: String);
@@ -93,7 +94,7 @@ implementation
 
 uses Mand, ImageProcess, Clipbrd, DivUtils, Math, CustomFormulas, HeaderTrafos,
      Animation, FormulaGUI, Navigator, AniPreviewWindow, Interpolation, Tiling,
-     Math3D, Forms, MB3DMaps, Undo, Themes, ZBuf16BitGen;
+     Math3D, Forms, MB3DMaps, Undo, Themes, ZBuf16BitGen, fpjson, jsonparser, base64;
 
 function FileIsBigger1(Fname: String): LongBool;
 var F: TSearchRec;
@@ -104,7 +105,7 @@ end;
 
 function ChangeFileExtSave(FileName, Ext: String): String;
 var se: String;
-const cExtToCh: String = '.BMP.PNG.JPG.JPE.TXT.JPEG.TIF.TIFF.BIG.M3A.M3P.M3I.M3L.M3V.M3C.PGM';
+const cExtToCh: String = '.BMP.PNG.JPG.JPE.TXT.JPEG.TIF.TIFF.BIG.M3A.M3P.M3I.M3L.M3V.M3C.PGM.JSON';
 begin
     se := UpperCase(ExtractFileExt(FileName));
     if Pos(se, cExtToCh) > 0 then Result := ChangeFileExt(FileName, Ext) else
@@ -1182,14 +1183,17 @@ end;
 procedure SavePNG(FileName: String; bmp: TBitmap; SaveTXTparas: Boolean);
 var// tmpPNG: TPngImage;
     tmpPNG: TPNGObject;
+    tmpBMP: TBitmap;
     s: AnsiString;
 begin
   //  tmpPNG := TPngImage.Create;           // some PNG options: AddzTXt,  CreateAlpha, COLOR_GRAYSCALE, BitDepth = 1
     tmpPNG := TPNGObject.Create;
+    tmpBMP := TBitmap.Create;
     try
-      tmpPNG.Assign(bmp);
- //     tmpPNG.Bitmap.Assign(bmp);
- //     tmpPNG.Bitmap.PixelFormat := pf24bit;
+      tmpBMP.SetSize(bmp.Width, bmp.Height);
+      tmpBMP.PixelFormat := pf24bit;
+      tmpBMP.Canvas.Draw(0, 0, bmp);
+      tmpPNG.Assign(tmpBMP);
       tmpPNG.CompressionLevel := 5;
       if SaveTXTparas then
       begin   //insert textparams, read in gimp with image information->comment
@@ -1199,21 +1203,28 @@ begin
       tmpPNG.SaveToFile(ChangeFileExtSave(FileName, '.png'));
     finally
       tmpPNG.Free;
+      tmpBMP.Free;
     end;
 end;
 
 procedure SavePNG2FStream(FileName: String; bmp: TBitmap; FS: TFileStream);
 var //tmpPNG: TPngImage;
     tmpPNG: TPNGObject;
+    tmpBMP: TBitmap;
 begin
  //   tmpPNG := TPngImage.Create;
     tmpPNG := TPNGObject.Create;
+    tmpBMP := TBitmap.Create;
     try
-      tmpPNG.Assign(bmp);
+      tmpBMP.SetSize(bmp.Width, bmp.Height);
+      tmpBMP.PixelFormat := pf24bit;
+      tmpBMP.Canvas.Draw(0, 0, bmp);
+      tmpPNG.Assign(tmpBMP);
       tmpPNG.CompressionLevel := 5;
       tmpPNG.SaveToStream(FS);
     finally
       tmpPNG.Free;
+      tmpBMP.Free;
     end;
 end;
 
@@ -1984,6 +1995,364 @@ begin
     if Result then M3DBackGroundPic.LMnumber := 66000 else FreeLightMap(@M3DBackGroundPic);
 end;
 
+function LoadParameterFromJSON(var Para10: TMandHeader10; FileName: String; Verbose: LongBool): Boolean;
+var
+  JsonText, Encoded, Decoded, HeaderEncoded, HAddonEncoded: String;
+  Data: TJSONData;
+  Obj, SummaryObj, FormulaObj, CameraObj, LightObj, LightItemObj: TJSONObject;
+  FormulasArr, OptionsArr, TypeArr, MatrixArr, TBPosArr, LightSrcArr, LColsArr, IColsArr: TJSONArray;
+  TmpFile: String;
+  FS: TFileStream;
+  HeaderRaw, HAddonRaw: String;
+  I, J, Idx: Integer;
+  H: TMandHeader10;
+  HA: THeaderCustomAddon;
+  P: TP6;
+  function GetObj(Parent: TJSONObject; const Key: String): TJSONObject;
+  var D: TJSONData;
+  begin
+    Result := nil;
+    if Parent = nil then Exit;
+    D := Parent.Find(Key);
+    if (D <> nil) and (D.JSONType = jtObject) then
+      Result := TJSONObject(D);
+  end;
+  function GetArr(Parent: TJSONObject; const Key: String): TJSONArray;
+  var D: TJSONData;
+  begin
+    Result := nil;
+    if Parent = nil then Exit;
+    D := Parent.Find(Key);
+    if (D <> nil) and (D.JSONType = jtArray) then
+      Result := TJSONArray(D);
+  end;
+  procedure ApplyOverrides;
+  var
+    D: TJSONData;
+    LV: TVec3D;
+    LI, LJ: Integer;
+  begin
+    SummaryObj := GetObj(Obj, 'summary');
+    if SummaryObj = nil then Exit;
+
+    D := SummaryObj.Find('width'); if D <> nil then Para10.Width := D.AsInteger;
+    D := SummaryObj.Find('height'); if D <> nil then Para10.Height := D.AsInteger;
+    D := SummaryObj.Find('iterations'); if D <> nil then Para10.Iterations := D.AsInteger;
+    D := SummaryObj.Find('minimum_iterations'); if D <> nil then Para10.MinimumIterations := D.AsInteger;
+    D := SummaryObj.Find('options_word'); if D <> nil then Para10.iOptions := D.AsInteger;
+    D := SummaryObj.Find('new_options'); if D <> nil then Para10.bNewOptions := D.AsInteger;
+    D := SummaryObj.Find('color_on_it'); if D <> nil then Para10.bColorOnIt := D.AsInteger;
+    D := SummaryObj.Find('z_start'); if D <> nil then Para10.dZstart := D.AsFloat;
+    D := SummaryObj.Find('z_end'); if D <> nil then Para10.dZend := D.AsFloat;
+    D := SummaryObj.Find('zoom'); if D <> nil then Para10.dZoom := D.AsFloat;
+    D := SummaryObj.Find('r_stop'); if D <> nil then Para10.RStop := D.AsFloat;
+    D := SummaryObj.Find('x_mid'); if D <> nil then Para10.dXmid := D.AsFloat;
+    D := SummaryObj.Find('y_mid'); if D <> nil then Para10.dYmid := D.AsFloat;
+    D := SummaryObj.Find('z_mid'); if D <> nil then Para10.dZmid := D.AsFloat;
+    D := SummaryObj.Find('fov_y'); if D <> nil then Para10.dFOVy := D.AsFloat;
+    D := SummaryObj.Find('de_stop'); if D <> nil then Para10.sDEstop := D.AsFloat;
+    D := SummaryObj.Find('is_julia'); if D <> nil then Para10.bIsJulia := Ord(D.AsBoolean);
+    D := SummaryObj.Find('j_x'); if D <> nil then Para10.dJx := D.AsFloat;
+    D := SummaryObj.Find('j_y'); if D <> nil then Para10.dJy := D.AsFloat;
+    D := SummaryObj.Find('j_z'); if D <> nil then Para10.dJz := D.AsFloat;
+    D := SummaryObj.Find('j_w'); if D <> nil then Para10.dJw := D.AsFloat;
+    D := SummaryObj.Find('stereo_mode'); if D <> nil then Para10.bStereoMode := D.AsInteger;
+    D := SummaryObj.Find('stereo_screen_width'); if D <> nil then Para10.StereoScreenWidth := D.AsFloat;
+    D := SummaryObj.Find('stereo_screen_distance'); if D <> nil then Para10.StereoScreenDistance := D.AsFloat;
+    D := SummaryObj.Find('stereo_min_distance'); if D <> nil then Para10.StereoMinDistance := D.AsFloat;
+    D := SummaryObj.Find('tiling_options'); if D <> nil then Para10.TilingOptions := D.AsInteger;
+    D := SummaryObj.Find('camera_rot_xw'); if D <> nil then Para10.dXWrot := D.AsFloat;
+    D := SummaryObj.Find('camera_rot_yw'); if D <> nil then Para10.dYWrot := D.AsFloat;
+    D := SummaryObj.Find('camera_rot_zw'); if D <> nil then Para10.dZWrot := D.AsFloat;
+    D := SummaryObj.Find('reflects_calc_time'); if D <> nil then Para10.iReflectsCalcTime := D.AsInteger;
+    D := SummaryObj.Find('f_mix_pow'); if D <> nil then Para10.sFmixPow := D.AsFloat;
+    D := SummaryObj.Find('tr_index'); if D <> nil then Para10.sTRIndex := D.AsFloat;
+    D := SummaryObj.Find('tr_scattering'); if D <> nil then Para10.sTRscattering := D.AsFloat;
+    D := SummaryObj.Find('mc_options'); if D <> nil then Para10.MCoptions := D.AsInteger;
+    D := SummaryObj.Find('mc_diff_reflects'); if D <> nil then Para10.MCdiffReflects := D.AsInteger;
+    D := SummaryObj.Find('ssao_border_mirror_size'); if D <> nil then Para10.bSSAO24BorderMirrorSize := D.AsInteger;
+    D := SummaryObj.Find('amb_calc_time'); if D <> nil then Para10.iAmbCalcTime := D.AsInteger;
+    D := SummaryObj.Find('normals_on_de'); if D <> nil then Para10.bNormalsOnDE := D.AsInteger;
+    D := SummaryObj.Find('calculate_hard_shadow'); if D <> nil then Para10.bCalculateHardShadow := D.AsInteger;
+    D := SummaryObj.Find('steps_after_de_stop'); if D <> nil then Para10.bStepsafterDEStop := D.AsInteger;
+    D := SummaryObj.Find('mc_last_y'); if D <> nil then Para10.MClastY := D.AsInteger;
+    D := SummaryObj.Find('calc_1hs_soft'); if D <> nil then Para10.bCalc1HSsoft := D.AsInteger;
+    D := SummaryObj.Find('avg_de_steps'); if D <> nil then Para10.iAvrgDEsteps := D.AsInteger;
+    D := SummaryObj.Find('avg_its'); if D <> nil then Para10.iAvrgIts := D.AsInteger;
+    D := SummaryObj.Find('planar_optic'); if D <> nil then Para10.bPlanarOptic := D.AsInteger;
+    D := SummaryObj.Find('calc_amb_shadow_auto'); if D <> nil then Para10.bCalcAmbShadowAutomatic := D.AsInteger;
+    D := SummaryObj.Find('navi_min_dist'); if D <> nil then Para10.sNaviMinDist := D.AsFloat;
+    D := SummaryObj.Find('step_width'); if D <> nil then Para10.dStepWidth := D.AsFloat;
+    D := SummaryObj.Find('vary_destop_on_fov'); if D <> nil then Para10.bVaryDEstopOnFOV := D.AsInteger;
+    D := SummaryObj.Find('hs_calculated'); if D <> nil then Para10.bHScalculated := D.AsInteger;
+    D := SummaryObj.Find('dof_z_sharp'); if D <> nil then Para10.sDOFZsharp := D.AsFloat;
+    D := SummaryObj.Find('dof_clip_r'); if D <> nil then Para10.sDOFclipR := D.AsFloat;
+    D := SummaryObj.Find('dof_aperture'); if D <> nil then Para10.sDOFaperture := D.AsFloat;
+    D := SummaryObj.Find('cut_option'); if D <> nil then Para10.bCutOption := D.AsInteger;
+    D := SummaryObj.Find('calc_dof_type'); if D <> nil then Para10.bCalcDOFtype := D.AsInteger;
+    D := SummaryObj.Find('zstep_div'); if D <> nil then Para10.mZstepDiv := D.AsFloat;
+    D := SummaryObj.Find('mc_depth'); if D <> nil then Para10.MCDepth := D.AsInteger;
+    D := SummaryObj.Find('ssao_rcount'); if D <> nil then Para10.SSAORcount := D.AsInteger;
+    D := SummaryObj.Find('ao_de_dithering'); if D <> nil then Para10.AODEdithering := D.AsInteger;
+    D := SummaryObj.Find('image_scale_mode'); if D <> nil then Para10.bImageScale := D.AsInteger;
+    D := SummaryObj.Find('dfog_it'); if D <> nil then Para10.bDFogIt := D.AsInteger;
+    D := SummaryObj.Find('mc_soft_shadow_radius'); if D <> nil then Para10.MCSoftShadowRadius := SingleToShortFloat(D.AsFloat);
+    D := SummaryObj.Find('hs_max_length_multiplier'); if D <> nil then Para10.HSmaxLengthMultiplier := D.AsFloat;
+    D := SummaryObj.Find('ray_step_limiter'); if D <> nil then Para10.sRaystepLimiter := D.AsFloat;
+    D := SummaryObj.Find('mc_saturation'); if D <> nil then Para10.bMCSaturation := D.AsInteger;
+    D := SummaryObj.Find('amb_shadow_threshold'); if D <> nil then Para10.sAmbShadowThreshold := D.AsFloat;
+    D := SummaryObj.Find('calc_time'); if D <> nil then Para10.iCalcTime := D.AsInteger;
+    D := SummaryObj.Find('calc_hs_time'); if D <> nil then Para10.iCalcHStime := D.AsInteger;
+    D := SummaryObj.Find('calc_ns_on_zbuf_auto'); if D <> nil then Para10.byCalcNsOnZBufAuto := D.AsInteger;
+    D := SummaryObj.Find('sr_amount'); if D <> nil then Para10.SRamount := D.AsFloat;
+    D := SummaryObj.Find('calc_sr_automatic'); if D <> nil then Para10.bCalcSRautomatic := D.AsInteger;
+    D := SummaryObj.Find('sr_reflection_count'); if D <> nil then Para10.SRreflectioncount := D.AsInteger;
+    D := SummaryObj.Find('color_mul'); if D <> nil then Para10.sColorMul := D.AsFloat;
+    D := SummaryObj.Find('color2_option'); if D <> nil then Para10.byColor2Option := D.AsInteger;
+    D := SummaryObj.Find('vol_light_nr'); if D <> nil then Para10.bVolLightNr := D.AsInteger;
+    D := SummaryObj.Find('calc3d'); if D <> nil then Para10.bCalc3D := D.AsInteger;
+    D := SummaryObj.Find('slice_calc'); if D <> nil then Para10.bSliceCalc := D.AsInteger;
+    D := SummaryObj.Find('cut_x'); if D <> nil then Para10.dCutX := D.AsFloat;
+    D := SummaryObj.Find('cut_y'); if D <> nil then Para10.dCutY := D.AsFloat;
+    D := SummaryObj.Find('cut_z'); if D <> nil then Para10.dCutZ := D.AsFloat;
+    D := SummaryObj.Find('transmission_absorption'); if D <> nil then Para10.sTransmissionAbsorption := D.AsFloat;
+    D := SummaryObj.Find('deao_max_l'); if D <> nil then Para10.sDEAOmaxL := D.AsFloat;
+    D := SummaryObj.Find('de_comb_s'); if D <> nil then Para10.sDEcombS := D.AsFloat;
+    D := SummaryObj.Find('dof_z_sharp2'); if D <> nil then Para10.sDOFZsharp2 := D.AsFloat;
+    D := SummaryObj.Find('max_its'); if D <> nil then Para10.iMaxIts := D.AsInteger;
+    D := SummaryObj.Find('max_its_f2'); if D <> nil then Para10.iMaxItsF2 := D.AsInteger;
+    D := SummaryObj.Find('de_mix_color_option'); if D <> nil then Para10.DEmixColorOption := D.AsInteger;
+    D := SummaryObj.Find('mc_contrast'); if D <> nil then Para10.MCcontrast := D.AsInteger;
+    D := SummaryObj.Find('m3d_version'); if D <> nil then Para10.sM3dVersion := D.AsFloat;
+    D := SummaryObj.Find('ui_theme');
+    if D <> nil then
+    begin
+      IniVal[35] := D.AsString;
+      {$IFNDEF FPC}
+      if IniVal[35] <> '' then
+        TStyleManager.TrySetStyle(IniVal[35]);
+      {$ENDIF}
+    end;
+
+    CameraObj := GetObj(SummaryObj, 'camera');
+    if CameraObj <> nil then
+    begin
+      D := CameraObj.Find('x_mid'); if D <> nil then Para10.dXmid := D.AsFloat;
+      D := CameraObj.Find('y_mid'); if D <> nil then Para10.dYmid := D.AsFloat;
+      D := CameraObj.Find('z_mid'); if D <> nil then Para10.dZmid := D.AsFloat;
+      D := CameraObj.Find('zoom'); if D <> nil then Para10.dZoom := D.AsFloat;
+      D := CameraObj.Find('fov_y'); if D <> nil then Para10.dFOVy := D.AsFloat;
+      D := CameraObj.Find('xw_rot'); if D <> nil then Para10.dXWrot := D.AsFloat;
+      D := CameraObj.Find('yw_rot'); if D <> nil then Para10.dYWrot := D.AsFloat;
+      D := CameraObj.Find('zw_rot'); if D <> nil then Para10.dZWrot := D.AsFloat;
+      D := CameraObj.Find('z_start'); if D <> nil then Para10.dZstart := D.AsFloat;
+      D := CameraObj.Find('z_end'); if D <> nil then Para10.dZend := D.AsFloat;
+      D := CameraObj.Find('step_width'); if D <> nil then Para10.dStepWidth := D.AsFloat;
+      D := CameraObj.Find('ray_step_limiter'); if D <> nil then Para10.sRaystepLimiter := D.AsFloat;
+      D := CameraObj.Find('de_stop'); if D <> nil then Para10.sDEstop := D.AsFloat;
+      D := CameraObj.Find('r_stop'); if D <> nil then Para10.RStop := D.AsFloat;
+      MatrixArr := GetArr(CameraObj, 'view_matrix_3x3');
+      if (MatrixArr <> nil) and (MatrixArr.Count >= 9) then
+      begin
+        Idx := 0;
+        for LI := 0 to 2 do
+          for LJ := 0 to 2 do
+          begin
+            Para10.hVGrads[LI, LJ] := MatrixArr.Floats[Idx];
+            Inc(Idx);
+          end;
+      end;
+    end;
+
+    LightObj := GetObj(SummaryObj, 'light');
+    if LightObj <> nil then
+    begin
+      D := LightObj.Find('var_col_zpos'); if D <> nil then Para10.Light.VarColZpos := D.AsInteger;
+      D := LightObj.Find('roughness_factor'); if D <> nil then Para10.Light.RoughnessFactor := D.AsInteger;
+      D := LightObj.Find('color_map'); if D <> nil then Para10.Light.bColorMap := D.AsInteger;
+      D := LightObj.Find('additional_options'); if D <> nil then Para10.Light.AdditionalOptions := D.AsInteger;
+      D := LightObj.Find('tb_options'); if D <> nil then Para10.Light.TBoptions := Cardinal(D.AsInt64);
+      D := LightObj.Find('fine_col_adj1'); if D <> nil then Para10.Light.FineColAdj1 := D.AsInteger;
+      D := LightObj.Find('fine_col_adj2'); if D <> nil then Para10.Light.FineColAdj2 := D.AsInteger;
+      D := LightObj.Find('pic_offset_x'); if D <> nil then Para10.Light.PicOffsetX := D.AsInteger;
+      D := LightObj.Find('pic_offset_y'); if D <> nil then Para10.Light.PicOffsetY := D.AsInteger;
+      D := LightObj.Find('pic_offset_z'); if D <> nil then Para10.Light.PicOffsetZ := D.AsInteger;
+      D := LightObj.Find('dyn_fog_r'); if D <> nil then Para10.Light.DynFogR := D.AsInteger;
+      D := LightObj.Find('dyn_fog_g'); if D <> nil then Para10.Light.DynFogG := D.AsInteger;
+      D := LightObj.Find('dyn_fog_b'); if D <> nil then Para10.Light.DynFogB := D.AsInteger;
+      D := LightObj.Find('dyn_fog_col2'); if D <> nil then Para10.Light.DynFogCol2 := CardinalToRGB(Cardinal(D.AsInt64));
+      D := LightObj.Find('amb_col'); if D <> nil then Para10.Light.AmbCol := CardinalToRGB(Cardinal(D.AsInt64));
+      D := LightObj.Find('amb_col2'); if D <> nil then Para10.Light.AmbCol2 := CardinalToRGB(Cardinal(D.AsInt64));
+      D := LightObj.Find('depth_col'); if D <> nil then Para10.Light.DepthCol := CardinalToRGB(Cardinal(D.AsInt64));
+      D := LightObj.Find('depth_col2'); if D <> nil then Para10.Light.DepthCol2 := CardinalToRGB(Cardinal(D.AsInt64));
+      D := LightObj.Find('bg_filename');
+      if D <> nil then
+        PutStringInLightFilename(Para10.Light.BGbmp, D.AsString);
+      TBPosArr := GetArr(LightObj, 'tb_pos_3_to_11');
+      if (TBPosArr <> nil) and (TBPosArr.Count >= 9) then
+        for LI := 0 to 8 do
+          Para10.Light.TBpos[3 + LI] := TBPosArr.Integers[LI];
+
+      LightSrcArr := GetArr(LightObj, 'lights');
+      if LightSrcArr <> nil then
+        for LI := 0 to LightSrcArr.Count - 1 do
+        begin
+          if LightSrcArr.Items[LI].JSONType <> jtObject then Continue;
+          LightItemObj := TJSONObject(LightSrcArr.Items[LI]);
+          D := LightItemObj.Find('index');
+          if D = nil then Continue;
+          Idx := D.AsInteger;
+          if not (Idx in [0..5]) then Continue;
+
+          D := LightItemObj.Find('loption'); if D <> nil then Para10.Light.Lights[Idx].Loption := D.AsInteger;
+          D := LightItemObj.Find('lfunction'); if D <> nil then Para10.Light.Lights[Idx].LFunction := D.AsInteger;
+          D := LightItemObj.Find('lamp'); if D <> nil then Para10.Light.Lights[Idx].Lamp := D.AsInteger;
+          D := LightItemObj.Find('lcolor'); if D <> nil then Para10.Light.Lights[Idx].Lcolor := CardinalToRGB(Cardinal(D.AsInt64));
+          D := LightItemObj.Find('lightmap_nr'); if D <> nil then Para10.Light.Lights[Idx].LightMapNr := D.AsInteger;
+          LV[0] := D7BtoDouble(Para10.Light.Lights[Idx].LXpos);
+          LV[1] := D7BtoDouble(Para10.Light.Lights[Idx].LYpos);
+          LV[2] := D7BtoDouble(Para10.Light.Lights[Idx].LZpos);
+          D := LightItemObj.Find('x'); if D <> nil then LV[0] := D.AsFloat;
+          D := LightItemObj.Find('y'); if D <> nil then LV[1] := D.AsFloat;
+          D := LightItemObj.Find('z'); if D <> nil then LV[2] := D.AsFloat;
+          Para10.Light.Lights[Idx].LXpos := DoubleToD7B(LV[0]);
+          Para10.Light.Lights[Idx].LYpos := DoubleToD7B(LV[1]);
+          Para10.Light.Lights[Idx].LZpos := DoubleToD7B(LV[2]);
+          D := LightItemObj.Find('additional_byte_ex'); if D <> nil then Para10.Light.Lights[Idx].AdditionalByteEx := D.AsInteger;
+          D := LightItemObj.Find('free_byte'); if D <> nil then Para10.Light.Lights[Idx].FreeByte := D.AsInteger;
+        end;
+
+      LColsArr := GetArr(LightObj, 'lcols');
+      if LColsArr <> nil then
+        for LI := 0 to LColsArr.Count - 1 do
+        begin
+          if LColsArr.Items[LI].JSONType <> jtObject then Continue;
+          LightItemObj := TJSONObject(LColsArr.Items[LI]);
+          D := LightItemObj.Find('index');
+          if D = nil then Continue;
+          Idx := D.AsInteger;
+          if not (Idx in [0..9]) then Continue;
+          D := LightItemObj.Find('position'); if D <> nil then Para10.Light.LCols[Idx].Position := D.AsInteger;
+          D := LightItemObj.Find('color_dif'); if D <> nil then Para10.Light.LCols[Idx].ColorDif := Cardinal(D.AsInt64);
+          D := LightItemObj.Find('color_spe'); if D <> nil then Para10.Light.LCols[Idx].ColorSpe := Cardinal(D.AsInt64);
+        end;
+
+      IColsArr := GetArr(LightObj, 'icols');
+      if IColsArr <> nil then
+        for LI := 0 to IColsArr.Count - 1 do
+        begin
+          if IColsArr.Items[LI].JSONType <> jtObject then Continue;
+          LightItemObj := TJSONObject(IColsArr.Items[LI]);
+          D := LightItemObj.Find('index');
+          if D = nil then Continue;
+          Idx := D.AsInteger;
+          if not (Idx in [0..3]) then Continue;
+          D := LightItemObj.Find('position'); if D <> nil then Para10.Light.ICols[Idx].Position := D.AsInteger;
+          D := LightItemObj.Find('color'); if D <> nil then Para10.Light.ICols[Idx].Color := Cardinal(D.AsInt64);
+        end;
+    end;
+
+    FormulasArr := GetArr(SummaryObj, 'formulas');
+    if FormulasArr <> nil then
+    begin
+      for LI := 0 to FormulasArr.Count - 1 do
+      begin
+        if FormulasArr.Items[LI].JSONType <> jtObject then Continue;
+        FormulaObj := TJSONObject(FormulasArr.Items[LI]);
+        D := FormulaObj.Find('index');
+        if D = nil then Continue;
+        Idx := D.AsInteger;
+        if not (Idx in [0..5]) then Continue;
+        D := FormulaObj.Find('fnr'); if D <> nil then PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].iFnr := D.AsInteger;
+        D := FormulaObj.Find('it_count'); if D <> nil then PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].iItCount := D.AsInteger;
+        D := FormulaObj.Find('name'); if D <> nil then
+          PutStringInCustomF(PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].CustomFname, D.AsString);
+        D := FormulaObj.Find('option_count'); if D <> nil then PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].iOptionCount := D.AsInteger;
+        OptionsArr := GetArr(FormulaObj, 'option_values');
+        if OptionsArr <> nil then
+          for LJ := 0 to Min(15, OptionsArr.Count - 1) do
+            PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].dOptionValue[LJ] := OptionsArr.Floats[LJ];
+        TypeArr := GetArr(FormulaObj, 'option_types');
+        if TypeArr <> nil then
+          for LJ := 0 to Min(15, TypeArr.Count - 1) do
+            PTHeaderCustomAddon(Para10.PCFAddon).Formulas[Idx].byOptionType[LJ] := TypeArr.Integers[LJ];
+      end;
+    end;
+  end;
+begin
+  Result := False;
+  JsonText := '';
+  with TStringList.Create do
+  try
+    LoadFromFile(FileName);
+    JsonText := Text;
+  finally
+    Free;
+  end;
+
+  Data := GetJSON(JsonText);
+  try
+    if not (Data.JSONType = jtObject) then Exit;
+    Obj := TJSONObject(Data);
+    Encoded := Obj.Get('m3p_base64', '');
+    if Encoded <> '' then
+    begin
+      Decoded := DecodeStringBase64(Encoded);
+      if Decoded = '' then Exit;
+
+      TmpFile := IncludeTrailingPathDelimiter(GetTempDir) + 'mb3d_json_' + IntToStr(GetTickCount64) + '.m3p';
+      FS := TFileStream.Create(TmpFile, fmCreate);
+      try
+        FS.WriteBuffer(Decoded[1], Length(Decoded));
+      finally
+        FS.Free;
+      end;
+      try
+        Result := LoadParameter(Para10, TmpFile, Verbose);
+      finally
+        if FileExists(TmpFile) then
+          DeleteFile(TmpFile);
+      end;
+    end
+    else
+    begin
+      HeaderEncoded := Obj.Get('header_base64', '');
+      HAddonEncoded := Obj.Get('haddon_base64', '');
+      if (HeaderEncoded = '') or (HAddonEncoded = '') then Exit;
+      HeaderRaw := DecodeStringBase64(HeaderEncoded);
+      HAddonRaw := DecodeStringBase64(HAddonEncoded);
+      if (Length(HeaderRaw) <> SizeOf(TMandHeader10)) or (Length(HAddonRaw) <> SizeOf(THeaderCustomAddon)) then Exit;
+
+      Move(HeaderRaw[1], H, SizeOf(TMandHeader10));
+      Move(HAddonRaw[1], HA, SizeOf(THeaderCustomAddon));
+      SaveHeaderPointers(@Para10, P);
+      Para10 := H;
+      InsertHeaderPointers(@Para10, P);
+      PTHeaderCustomAddon(Para10.PCFAddon)^ := HA;
+      UpdateFormulaOptionAbove20(Para10);
+      UpdateLightParasAbove3(Para10.Light);
+      IniCFsFromHAddon(PTHeaderCustomAddon(Para10.PCFAddon), Para10.PHCustomF);
+      Result := True;
+    end;
+
+    if Result then
+    begin
+      ApplyOverrides;
+      UpdateFormulaOptionAbove20(Para10);
+      UpdateLightParasAbove3(Para10.Light);
+      IniCFsFromHAddon(PTHeaderCustomAddon(Para10.PCFAddon), Para10.PHCustomF);
+      if Verbose then
+      begin
+        Mand3DForm.SetEditsFromHeader;
+        Mand3DForm.allPreSetsUp;
+        LightAdjustForm.SetLightFromHeader(Para10);
+      end;
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
 function LoadParameter(var Para10: TMandHeader10; FileName: String; Verbose: LongBool): Boolean;
 var f: file;
     d: Double;
@@ -1993,6 +2362,12 @@ var f: file;
     para9: TMandHeader9;
     TileSize: TPoint;
 begin
+    if SameText(ExtractFileExt(FileName), '.json') then
+    begin
+      Result := LoadParameterFromJSON(Para10, FileName, Verbose);
+      Exit;
+    end;
+
     SaveHeaderPointers(@para10, p);
     Result := False;
     LastHisParSaveTime := Now;

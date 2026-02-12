@@ -91,116 +91,55 @@ begin
 end;
 
 function VolLightMapPosSSE(vd: TPVec3D): LongBool;
-asm
-    push esi
-    push edx  //to get esp buf
-    lea  esi, VolumeLightMap
-    fld  qword [eax]
-    fsub qword [esi + TVolumetricLightMap.LightPos]
-    fstp dword [esp]
-    fld  qword [eax + 8]
-    movss  xmm0, [esp]
-    fsub qword [esi + TVolumetricLightMap.LightPos + 8]
-    fstp dword [esp]
-    fld  qword [eax + 16]
-    movss  xmm1, [esp]
-    fsub qword [esi + TVolumetricLightMap.LightPos + 16]
-    fstp dword [esp]
-    shufps xmm0, xmm0, 0
-    movss  xmm2, [esp]
-    shufps xmm1, xmm1, 0
-    shufps xmm2, xmm2, 0
-    movups xmm4, [esi + TVolumetricLightMap.RotMatrix]
-    movups xmm5, [esi + TVolumetricLightMap.RotMatrix + 16]
-    movups xmm6, [esi + TVolumetricLightMap.RotMatrix + 32]
-    mulps  xmm4, xmm0
-    mulps  xmm5, xmm1
-    mulps  xmm6, xmm2
-    addps  xmm4, xmm5
-    addps  xmm4, xmm6
-    xorps  xmm2, xmm2
-    movhlps xmm5, xmm4
-    movss  xmm1, [esi + TVolumetricLightMap.StretchSide1]
-    movss  xmm3, [esi + TVolumetricLightMap.HSizeS]
-    movss  xmm0, [esi + TVolumetricLightMap.CSizeS]
-    shufps xmm1, xmm1, 0
-    shufps xmm3, xmm3, 0
-    shufps xmm0, xmm0, 0
-    mulps  xmm4, xmm1
-    addps  xmm4, xmm3
-    maxps  xmm4, xmm2
-    minps  xmm4, xmm0
-    cvtss2si eax, xmm4
-    shufps xmm4, xmm4, 1
-    cvtss2si edx, xmm4
-    imul edx, dword [esi + TVolumetricLightMap.CubeSize]
-    mov  esi, [esi + TVolumetricLightMap.CubeSides]
-    add  edx, eax
-    xor  eax, eax
-    comiss xmm5, [esi + edx * 4]
-    jnc  @e
-    mov  eax, -1
-@e: pop  edx
-    pop  esi
+var x, y: Integer;
+    v: TSVec;
+begin
+    with VolumeLightMap do
+    begin
+      v[0] := vd[0] - LightPos[0];
+      v[1] := vd[1] - LightPos[1];
+      v[2] := vd[2] - LightPos[2];
+      RotateSVectorS(@v, @RotMatrix);
+      x := Round(v[0] * StretchSide1) + HalfSize;
+      y := Round(v[1] * StretchSide1) + HalfSize;
+      if x < 0 then x := 0 else if x >= CubeSize then x := CubeSize - 1;
+      if y < 0 then y := 0 else if y >= CubeSize then y := CubeSize - 1;
+      Result := CubeSides[0, x + y * CubeSize] > v[2];
+    end;
 end;
 
 function GetVolLightMapVecSSE(vd: TPSVec): Single;
-asm
-    push esi
-    push ebx
-    xorps  xmm4, xmm4
-    lea  esi, VolumeLightMap
-    movups xmm5, [eax]
-    movups xmm7, cAbsSVec
-    movaps xmm0, xmm5
-    movaps xmm1, xmm5
-    movhlps xmm2, xmm5
-    shufps xmm1, xmm1, 1
-    andps  xmm5, xmm7
-    movaps xmm6, xmm5
-    movhlps xmm7, xmm5
-    shufps xmm6, xmm6, 1
-    movss  xmm3, [esi + TVolumetricLightMap.SizeFactor]
-    ucomiss xmm5, xmm6
-    jc   @1
-    ucomiss xmm5, xmm7
-    jc   @2
-    xor  edx, edx
-    ucomiss xmm0, xmm4
-    adc  edx, 0
-@3: divss xmm3, xmm0
-    mulss xmm1, xmm3
-    mulss xmm2, xmm3
-    cvtss2si eax, xmm1
-    cvtss2si ebx, xmm2
-    jmp  @e
-@2: mov  edx, 4
-    ucomiss xmm2, xmm4
-    adc  edx, 0
-@4: divss xmm3, xmm2
-    mulss xmm0, xmm3
-    mulss xmm1, xmm3
-    cvtss2si eax, xmm0
-    cvtss2si ebx, xmm1
-    jmp  @e
-@1: ucomiss xmm6, xmm7
-    jc   @2
-    mov  edx, 2
-    ucomiss xmm1, xmm4
-    adc  edx, 0
-@5: divss xmm3, xmm1
-    mulss xmm0, xmm3
-    mulss xmm2, xmm3
-    cvtss2si eax, xmm0
-    cvtss2si ebx, xmm2
-@e: add  ebx, [esi + TVolumetricLightMap.HalfSize]
-    add  eax, [esi + TVolumetricLightMap.HalfSize]
-    imul ebx, dword [esi + TVolumetricLightMap.CubeSize]
-    mov  esi, [esi + edx * 4 + TVolumetricLightMap.CubeSides]
-    add  eax, ebx
-    fld  dword [esi + eax * 4]
-    pop  ebx
-    pop  esi
+var x, y, cs: Integer;
+label l1;
+begin
+    with VolumeLightMap do
+    begin
+      if Abs(vd[0]) >= Abs(vd[1]) then
+      begin
+        if Abs(vd[0]) >= Abs(vd[2]) then
+        begin
+          if vd[0] > 0 then cs := 0 else cs := 1;
+          vd[0] := SizeFactor / vd[0];
+          x := Round(vd[1] * vd[0]);
+          y := Round(vd[2] * vd[0]);
+        end
+        else
+        begin
+l1:       if vd[2] > 0 then cs := 4 else cs := 5;
+          vd[2] := SizeFactor / vd[2];
+          x := Round(vd[0] * vd[2]);
+          y := Round(vd[1] * vd[2]);
+        end;
+      end
+      else if Abs(vd[1]) < Abs(vd[2]) then goto l1 else
+      begin
+        if vd[1] > 0 then cs := 2 else cs := 3;
+        vd[1] := SizeFactor / vd[1];
+        x := Round(vd[0] * vd[1]);
+        y := Round(vd[2] * vd[1]);
+      end;
+      Result := CubeSides[cs, x + HalfSize + (y + HalfSize) * CubeSize];
+    end;
 end;
 
 function GetVolLightMapVecPas(vd: TPSVec): Single;

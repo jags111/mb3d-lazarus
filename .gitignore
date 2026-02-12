@@ -1,24 +1,12 @@
-# Compiled output
-lib/
+*.dcu
+History/*
+**/__history/*
 *.exe
-*.dll
-*.o
-*.ppu
-*.compiled
-*.or
-*.res.o
-
-# Lazarus IDE files
-*.lps
-*.bak
-backup/
-
-# User settings
+*.zip
 Mandelbulb3D.ini
-
-# OS files
-Thumbs.db
-.DS_Store
-
-# Build artifacts
-*.dbg
+*.dsk
+*.~dsk
+*.local
+*.identcache
+color_preset*
+x64/*

@@ -281,20 +281,11 @@ end;  }
 
 function TCalcAmbShadowDEThreadGeneral.GetRand: Double;
 const dm: Double = 1 / $7FFFFF;
-{begin
-    seed := 214013 * seed + 2531011;
-    Result := ((seed shr 16) and $7FFF) * 0.000030517578125; }
-asm
-  add  esp, -4
-  imul edx, [eax + seed], $343FD
-  add  edx, $269EC3
-  mov  [eax + seed], edx
-  shr  edx, 8
-  and  edx, $7FFFFF
-  mov  [esp], edx
-  fild dword [esp]
-  fmul dm
-  add  esp, 4
+var v: LongWord;
+begin
+    seed := Integer(LongWord(seed) * $343FD + $269EC3);
+    v := (LongWord(seed) shr 8) and $7FFFFF;
+    Result := v * dm;
 end;
 
 procedure TCalcAmbShadowDEThreadGeneral.Execute;
@@ -844,17 +835,11 @@ end;  }
 
 function TCalcAmbShadowDEThreadGeneral2.GetRand: Double;
 const dm: Double = 1 / $7FFFFF;
-asm
-  add  esp, -4
-  imul edx, [eax + seed], $343FD
-  add  edx, $269EC3
-  mov  [eax + seed], edx
-  shr  edx, 8
-  and  edx, $7FFFFF
-  mov  [esp], edx
-  fild dword [esp]
-  fmul dm
-  add  esp, 4
+var v: LongWord;
+begin
+    seed := Integer(LongWord(seed) * $343FD + $269EC3);
+    v := (LongWord(seed) shr 8) and $7FFFFF;
+    Result := v * dm;
 end;
 
 procedure TCalcAmbShadowDEThreadGeneral2.Execute;

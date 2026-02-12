@@ -41,9 +41,10 @@ uses Math, Mand, DivUtils;
 procedure BuildATlevels(MWidth, MHeight: Integer);
 var x, y, x2, zp, za: Integer;
     PATL, PATL2: PWord;
-    ATl, iStep, iStep2, MWidth2step: Integer;
+    ATl, iStep, iStep2: Integer;
     ASCparameter: TASCparameter;
-    W4tmp, W4tmp2: array[0..3] of Word;
+    leftIdx, rightIdx, upIdx, downIdx, rowBase: Integer;
+    centerVal, leftVal, rightVal, upVal, downVal: Integer;
 begin
     ATlevelCount := 1;
     x := MWidth div 16;
@@ -85,176 +86,41 @@ begin
     for ATl := 2 to ATlevelCount do
     begin
       iStep2      := iStep * 2;
-      MWidth2step := MWidth * iStep2;
       Move(ATrousWL[ATl - 1][0], ATrousWL[ATl][0], MWidth * MHeight * 2);  
 
       for y := 0 to MHeight - 1 do   // first smooth in x direction
       begin
-        x2    := y * MWidth;
-        PATL  := @ATrousWL[ATl + 1][x2];
-        PATL2 := @ATrousWL[ATl - 1][x2];
-        zp    := PATL2^ + 1;
-        for x := 1 to iStep do
+        rowBase := y * MWidth;
+        for x := 0 to MWidth - 1 do
         begin
-          PATL^ := (PATL2^ + 1 + (zp + PWord(Integer(PATL2) + iStep2)^) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
-        end;
-        x2 := iStep2 + 1;
-        if SupportMMX and (MWidth - iStep2 > 3) then
-        asm
-          push eax
-          push ebx
-          push ecx
-          push esi
-          push edi
-          mov  ebx, iStep2
-          mov  ecx, MWidth
-          mov  esi, PATL2
-          sub  ecx, ebx
-          mov  edi, PATL
-          shr  ecx, 2
-          sub  esi, ebx
-          mov  eax, ecx
-          sub  edi, esi
-          shl  eax, 2
-          add  x2, eax
-     @ll: movq  mm0, [esi]            // calculate 4 words at once
-          pavgw mm0, [esi + ebx * 2]
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, 8
-          dec  ecx
-          jnz  @ll
-          add  edi, esi
-          mov  PATL, edi
-          add  esi, ebx
-          mov  PATL2, esi
-          pop  edi
-          pop  esi
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;
-        for x := x2 to MWidth do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - iStep2)^ +
-                              PWord(Integer(PATL2) + iStep2)^ + 1) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
-        end;
-        zp := PWord(Integer(PATL2) + (iStep - 1) * 2)^;
-        for x := 1 to iStep do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - iStep2)^ + zp) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
+          leftIdx := x - iStep2;
+          if leftIdx < 0 then leftIdx := 0;
+          rightIdx := x + iStep2;
+          if rightIdx >= MWidth then rightIdx := MWidth - 1;
+          centerVal := ATrousWL[ATl - 1][rowBase + x];
+          leftVal := ATrousWL[ATl - 1][rowBase + leftIdx];
+          rightVal := ATrousWL[ATl - 1][rowBase + rightIdx];
+          ATrousWL[ATl + 1][rowBase + x] := (centerVal + 1 +
+            ((leftVal + rightVal + 1) shr 1)) shr 1;
         end;
       end;
                                    // then smooth in y direction
-      x2 := 0;
-      while SupportMMX and (x2 < MWidth - 3) do
+      for x := 0 to MWidth - 1 do
       begin
-        PATL2 := @ATrousWL[ATl + 1][x2];
-        PATL  := PATL2;
-        for x := 0 to 3 do
+        for y := 0 to MHeight - 1 do
         begin
-          W4tmp[x] := PATL^;
-          Inc(PATL);
-        end;
-        PATL := @ATrousWL[ATl + 1][x2 + (MHeight - 1) * MWidth];
-        for x := 0 to 3 do
-        begin
-          W4tmp2[x] := PATL^;
-          Inc(PATL);
-        end;
-        PATL := @ATrousWL[ATl][x2];
-        asm
-          push eax
-          push ebx
-          push ecx
-          push edx
-          push esi
-          push edi
-          movq mm1, W4tmp
-          mov  ebx, MWidth2step
-          mov  esi, PATL2
-          mov  edi, PATL
-          mov  ecx, iStep
-          mov  edx, MWidth
-          sub  esi, ebx
-          add  edx, edx
-          sub  edi, esi
-          dec  ecx
-     @l1: movq  mm0, [esi + ebx * 2]
-          pavgw mm0, mm1
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l1
-          mov  ecx, MHeight
-          sub  ecx, iStep2
-          dec  ecx
-          js   @u2
-     @l2: movq  mm0, [esi]
-          pavgw mm0, [esi + ebx * 2]
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l2
-     @u2:
-          movq mm1, W4tmp2
-          mov  ecx, iStep
-          dec  ecx
-     @l3: movq  mm0, [esi]
-          pavgw mm0, mm1
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l3
-          pop  edi
-          pop  esi
-          pop  edx
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;
-        Inc(x2, 4);
-      end;
-      for x := x2 to MWidth - 1 do   
-      begin
-        PATL  := @ATrousWL[ATl][x];
-        PATL2 := @ATrousWL[ATl + 1][x];
-        zp    := PATL2^ + 1;
-        for y := 1 to iStep do
-        begin
-          PATL^ := (PATL2^ + (zp + PWord(Integer(PATL2) + MWidth2step + 1)^) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
-        end;
-        for y := 1 to MHeight - iStep2 do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - MWidth2step)^ +
-                         PWord(Integer(PATL2) + MWidth2step)^ + 1) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
-        end;
-        zp := ATrousWL[ATl + 1][x + (MHeight - 1) * MWidth] + 1;
-        for y := 1 to iStep do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - MWidth2step)^ + zp) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
+          upIdx := y - iStep2;
+          if upIdx < 0 then upIdx := 0;
+          downIdx := y + iStep2;
+          if downIdx >= MHeight then downIdx := MHeight - 1;
+          centerVal := ATrousWL[ATl + 1][y * MWidth + x];
+          upVal := ATrousWL[ATl + 1][upIdx * MWidth + x];
+          downVal := ATrousWL[ATl + 1][downIdx * MWidth + x];
+          ATrousWL[ATl][y * MWidth + x] := (centerVal + 1 +
+            ((upVal + downVal + 1) shr 1)) shr 1;
         end;
       end;
       iStep := iStep * 2;
-    end;
-    if SupportMMX then
-    asm
-      emms
     end;
 end;
 
@@ -310,9 +176,6 @@ var x, y, x2, y2, ya, xa, xe, ye, xa2, xa2t, iRad: Integer;
 begin
   try
     x := 8064;
-    asm  //  stmxcsr i
-      stmxcsr x
-    end; // if i<>$1f80 then i:=0;   //=8064
 
     MWidth  := ASCpar.aWidth;
     st2     := ASCpar.aZScaleFactor;

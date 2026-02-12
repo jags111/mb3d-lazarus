@@ -53,9 +53,10 @@ uses Math, Mand, DivUtils, ImageProcess, SysUtils, Forms;
 function BuildATlevels(PsiLight, MWidth, MHeight: Integer; PATlevel: TPATlevel; var CorrMul: Single; var Zsub: Integer): Integer;
 var x, y, x2, zp, za: Integer;
     PATL, PATL2: PWord;
-    ATl, iStep, iStep2, MWidth2step: Integer;
-    W4tmp, W4tmp2: array[0..3] of Word;
+    ATl, iStep, iStep2: Integer;
     s1: Single;
+    leftIdx, rightIdx, upIdx, downIdx, rowBase: Integer;
+    centerVal, leftVal, rightVal, upVal, downVal: Integer;
 begin
   try
     Result := 1;
@@ -138,184 +139,45 @@ begin
     for ATl := 2 to Result do
     begin
       iStep2 := iStep * 2;
-      MWidth2step := MWidth * iStep2;
-      if SupportMMX then
-      asm
-        emms
-      end;                                                                    //fp stack check error..  mmx used + fp in fastmove!
       FastMove(PATlevel[ATl - 1][0], PATlevel[ATl][0], MWidth * MHeight * 2); //in anipreview
 
       for y := 0 to MHeight - 1 do   // first smooth in x direction
       begin
         Application.ProcessMessages; //new
-        x2    := y * MWidth;
-        PATL  := @PATlevel[ATl + 1][x2];
-        PATL2 := @PATlevel[ATl - 1][x2];
-        zp    := PATL2^ + 1;
-        for x := 1 to iStep do
+        rowBase := y * MWidth;
+        for x := 0 to MWidth - 1 do
         begin
-          PATL^ := (PATL2^ + 1 + (zp + PWord(Integer(PATL2) + iStep2)^) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
-        end;
-        x2 := iStep2 + 1;
-        if SupportMMX and (MWidth - iStep2 > 3) then
-        asm
-          push eax
-          push ebx
-          push ecx
-          push esi
-          push edi
-          mov  ebx, iStep2
-          mov  ecx, MWidth
-          mov  esi, PATL2
-          sub  ecx, ebx
-          mov  edi, PATL
-          shr  ecx, 2
-          sub  esi, ebx
-          mov  eax, ecx
-          sub  edi, esi
-          shl  eax, 2
-          add  x2, eax
-     @ll: movq  mm0, [esi]            // calculate 4 words at once
-          pavgw mm0, [esi + ebx * 2]
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, 8
-          dec  ecx
-          jnz  @ll
-          add  edi, esi
-          mov  PATL, edi
-          add  esi, ebx
-          mov  PATL2, esi
-          pop  edi
-          pop  esi
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;
-        for x := x2 to MWidth do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - iStep2)^ +
-                              PWord(Integer(PATL2) + iStep2)^ + 1) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
-        end;
-        zp := PWord(Integer(PATL2) + (iStep - 1) * 2)^;
-        for x := 1 to iStep do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - iStep2)^ + zp) shr 1) shr 1;
-          Inc(PATL);
-          Inc(PATL2);
+          leftIdx := x - iStep2;
+          if leftIdx < 0 then leftIdx := 0;
+          rightIdx := x + iStep2;
+          if rightIdx >= MWidth then rightIdx := MWidth - 1;
+          centerVal := PATlevel[ATl - 1][rowBase + x];
+          leftVal := PATlevel[ATl - 1][rowBase + leftIdx];
+          rightVal := PATlevel[ATl - 1][rowBase + rightIdx];
+          PATlevel[ATl + 1][rowBase + x] := (centerVal + 1 +
+            ((leftVal + rightVal + 1) shr 1)) shr 1;
         end;
       end;
                                    // then smooth in y direction
-      x2 := 0;
-      while SupportMMX and (x2 < MWidth - 3) do
-      begin
-        PATL2 := @PATlevel[ATl + 1][x2];
-        PATL  := PATL2;
-        for x := 0 to 3 do
-        begin
-          W4tmp[x] := PATL^;
-          Inc(PATL);
-        end;
-        PATL := @PATlevel[ATl + 1][x2 + (MHeight - 1) * MWidth];
-        for x := 0 to 3 do
-        begin
-          W4tmp2[x] := PATL^;
-          Inc(PATL);
-        end;
-        PATL := @PATlevel[ATl][x2];
-        asm
-          push eax
-          push ebx
-          push ecx
-          push edx
-          push esi
-          push edi
-          movq mm1, W4tmp
-          mov  ebx, MWidth2step
-          mov  esi, PATL2
-          mov  edi, PATL
-          mov  ecx, iStep
-          mov  edx, MWidth
-          sub  esi, ebx
-          add  edx, edx
-          sub  edi, esi
-          dec  ecx
-     @l1: movq  mm0, [esi + ebx * 2]
-          pavgw mm0, mm1
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l1
-          mov  ecx, MHeight
-          sub  ecx, iStep2
-          dec  ecx
-          js   @u2
-     @l2: movq  mm0, [esi]
-          pavgw mm0, [esi + ebx * 2]
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l2
-     @u2:
-          movq mm1, W4tmp2
-          mov  ecx, iStep
-          dec  ecx
-     @l3: movq  mm0, [esi]
-          pavgw mm0, mm1
-          pavgw mm0, [esi + ebx]
-          movq  [edi + esi], mm0
-          add  esi, edx
-          dec  ecx
-          jns  @l3
-          pop  edi
-          pop  esi
-          pop  edx
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;
-        Inc(x2, 4);
-      end;
       Application.ProcessMessages; //new
-      for x := x2 to MWidth - 1 do   
+      for x := 0 to MWidth - 1 do
       begin
-        PATL  := @PATlevel[ATl][x];
-        PATL2 := @PATlevel[ATl + 1][x];
-        zp    := PATL2^ + 1;
-        for y := 1 to iStep do
+        for y := 0 to MHeight - 1 do
         begin
-          PATL^ := (PATL2^ + (zp + PWord(Integer(PATL2) + MWidth2step + 1)^) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
-        end;
-        for y := 1 to MHeight - iStep2 do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - MWidth2step)^ +
-                         PWord(Integer(PATL2) + MWidth2step)^ + 1) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
-        end;
-        zp := PATlevel[ATl + 1][x + (MHeight - 1) * MWidth] + 1;
-        for y := 1 to iStep do
-        begin
-          PATL^ := (PATL2^ + 1 + (PWord(Integer(PATL2) - MWidth2step)^ + zp) shr 1) shr 1;
-          Inc(PATL, MWidth);
-          Inc(PATL2, MWidth);
+          upIdx := y - iStep2;
+          if upIdx < 0 then upIdx := 0;
+          downIdx := y + iStep2;
+          if downIdx >= MHeight then downIdx := MHeight - 1;
+          centerVal := PATlevel[ATl + 1][y * MWidth + x];
+          upVal := PATlevel[ATl + 1][upIdx * MWidth + x];
+          downVal := PATlevel[ATl + 1][downIdx * MWidth + x];
+          PATlevel[ATl][y * MWidth + x] := (centerVal + 1 +
+            ((upVal + downVal + 1) shr 1)) shr 1;
         end;
       end;
       iStep := iStep * 2;
     end;
-    if SupportMMX then
-    asm
-      emms
-    end;
-  except
+except
     Result := 0;
   end;
 end;
@@ -369,11 +231,6 @@ var x, y, x2, y2, ya, xa, xe, ye, xa2, xa2t, iRad: Integer;
     AngMaxArr4: array[0..35, 0..3] of Single;
 begin
   try
-    x := 8064;
-    if supportSSE then
-    asm
-      stmxcsr x        //set roundingmode sse
-    end; // if i<>$1f80 then i:=0;   //=8064 }
   //test
  // for x := 0 to 255 do RoughStat[x] := 0;
     if ASCpar.aZRThreshold < 0.01 then ASCpar.aZRThreshold := 0.01;
@@ -492,134 +349,35 @@ begin
                     iAngC := fastIntArcTan2(y2, x2);
                     if MultiC then
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  ecx
-                        push  esi
-                        push  edi
-                        movss    xmm7, RM
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movss    xmm5, sZRTLev //sZRT
-                        rsqrtss  xmm4, xmm4
-                        movzx eax, word [esi]
-                        movzx ebx, word [esi + 2]
-                        mulss    xmm7, xmm4
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        cvtss2si ecx, xmm7        //iC
-                        shufps   xmm4, xmm4, 0    //R1d
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm2, $88
-                        mov   eax, iAngC
-                        mov   ebx, ecx
-                        shr   ebx, 1
-                        sub   eax, ebx
-                        and   eax, 31
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        lea   esi, [AngMaxArr4 + eax * 8]
-                        minps    xmm0, xmm5
-                  @ll:  movups   xmm1, [esi]
-                        maxps    xmm1, xmm0
-                        movups   [esi], xmm1
-                        add   esi, 16  
-                        dec   ecx
-                        jns   @ll
-                        pop   edi
-                        pop   esi
-                        pop   ecx
-                        pop   ebx
-                        pop   eax
-                      end
-                      else
+                      R1d   := 1 / Sqrt(RadS);
+                      iC    := Round(RM * R1d);
+                      PATL2 := PATL;
+                      PS2   := @AngMaxArr4[(iAngC - (iC shr 1)) and 31, iLevNo];
+                      for x3 := 0 to id4L do
                       begin
-                        R1d   := 1 / Sqrt(RadS);
-                        iC    := Round(RM * R1d);
-                        PATL2 := PATL;
-                        PS2   := @AngMaxArr4[(iAngC - (iC shr 1)) and 31, iLevNo];
-                        for x3 := 0 to id4L do
+                        PS := PS2;
+                        st := (PATL2^ - zp4[x3 + iLevNo]) * R1d;
+                        if st > sZRTLev then st := sZRTLev;
+                        for ii := 0 to iC do
                         begin
-                          PS := PS2;
-                          st := (PATL2^ - zp4[x3 + iLevNo]) * R1d;
-                          if st > sZRTLev then st := sZRTLev;
-                          for ii := 0 to iC do
-                          begin
-                            if PS^ < st then PS^ := st;
-                            Inc(PS, 4);
-                          end;
-                          Inc(PATL2);
-                          Inc(PS2);
+                          if PS^ < st then PS^ := st;
+                          Inc(PS, 4);
                         end;
+                        Inc(PATL2);
+                        Inc(PS2);
                       end;
                     end
                     else
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  esi
-                        push  edi
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movzx eax, word [esi]
-                        movzx ebx, word [esi + 2]
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        shufps   xmm4, xmm4, 0
-                        movss    xmm5, sZRTLev
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        rsqrtps  xmm4, xmm4       //only 4..6 clocks, not slower than scalar
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        mov   eax, iAngC
-                        shufps   xmm0, xmm2, $88
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        movups   xmm1, dqword [AngMaxArr4 + eax * 8]
-                        minps    xmm0, xmm5
-                        maxps    xmm1, xmm0
-                        movups   dqword [AngMaxArr4 + eax * 8], xmm1
-                        pop   edi
-                        pop   esi
-                        pop   ebx
-                        pop   eax
-                      end
-                      else
+                      PATL2 := PATL;
+                      R1d   := 1 / Sqrt(RadS);
+                      for x3 := iLevNo to iLevNo + id4L do
                       begin
-                        PATL2 := PATL;
-                        R1d   := 1 / Sqrt(RadS);
-                        for x3 := iLevNo to iLevNo + id4L do
-                        begin
-                          st := (PATL2^ - zp4[x3]) * R1d;
-                          if st > sZRTLev then st := sZRTLev;
-                          if AngMaxArr4[iAngC, x3] < st then
-                            AngMaxArr4[iAngC, x3] := st;
-                          Inc(PATL2);
-                        end;
+                        st := (PATL2^ - zp4[x3]) * R1d;
+                        if st > sZRTLev then st := sZRTLev;
+                        if AngMaxArr4[iAngC, x3] < st then
+                          AngMaxArr4[iAngC, x3] := st;
+                        Inc(PATL2);
                       end;
                     end;
                   end;
@@ -688,11 +446,6 @@ var x, y, x2, y2, ya, xa, xe, ye, xa2, xa2t, iRad: Integer;
     AngMaxArr4: array[0..35, 0..3] of Single;
 begin
   try
-    x := 8064;
-    if supportSSE then
-    asm
-      stmxcsr x    //set roundingmode sse
-    end;
     if ASCpar.aZRThreshold < 0.01 then ASCpar.aZRThreshold := 0.01;
     MWidth := ASCpar.aWidth;
     st2    := ASCpar.aZScaleFactor / (ASCpar.aCorrMul * 256);
@@ -808,60 +561,6 @@ begin
                     iAngC := fastIntArcTan2(y2, x2);
                     if MultiC then
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  ecx
-                        push  esi
-                        push  edi
-                        movss    xmm7, RM
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movss    xmm5, sZRTLev //sZRT
-                        rsqrtss  xmm4, xmm4
-                        movzx eax, word [esi]
-                        movzx ebx, word [esi + 2]
-                        mulss    xmm7, xmm4
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        cvtss2si ecx, xmm7        //iC
-                        shufps   xmm4, xmm4, 0    //R1d
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm2, $88
-                        mov   eax, iAngC
-                        mov   ebx, ecx
-                        shr   ebx, 1
-                        sub   eax, ebx
-                        and   eax, 31
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        lea   esi, [AngMaxArr4 + eax * 8]
-                        minps    xmm0, xmm5
-                  @ll:  movups   xmm1, [esi]
-                        maxps    xmm1, xmm0
-                        movups   [esi], xmm1
-                        add   esi, 16
-                        dec   ecx
-                        jns   @ll
-                        pop   edi
-                        pop   esi
-                        pop   ecx
-                        pop   ebx
-                        pop   eax
-                      end
-                      else
                       begin
                         R1d   := 1 / Sqrt(RadS);
                         iC    := Round(RM * R1d);
@@ -884,47 +583,6 @@ begin
                     end
                     else
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  esi
-                        push  edi
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movzx eax, word [esi]
-                        movzx ebx, word [esi + 2]
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        shufps   xmm4, xmm4, 0
-                        movss    xmm5, sZRTLev
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        rsqrtps  xmm4, xmm4       //only 4..6 clocks, not slower than scalar
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        mov   eax, iAngC
-                        shufps   xmm0, xmm2, $88
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        movups   xmm1, dqword [AngMaxArr4 + eax * 8]
-                        minps    xmm0, xmm5
-                        maxps    xmm1, xmm0
-                        movups   dqword [AngMaxArr4 + eax * 8], xmm1
-                        pop   edi
-                        pop   esi
-                        pop   ebx
-                        pop   eax
-                      end
-                      else
                       begin
                         PATL2 := PATL;
                         R1d   := 1 / Sqrt(RadS);
@@ -994,12 +652,7 @@ var x, y, x2, xa, iwids: Integer;
     PATL, PATL2: PWord;
     ATl, iStep, iStep2, MWidth2step: Integer;
     it1, it2, it3, iTh: Integer;
-    iTh4, sub32k: array[0..3] of Word;
 begin
-    sub32k[0] := 32768;
-    sub32k[1] := 32768;
-    sub32k[2] := 32768;
-    sub32k[3] := 32768;
     Result := 1;
     x := MWidth div 16;
     repeat
@@ -1037,10 +690,6 @@ begin
       FastMove(PATlevel[ATl - 1][0], PATlevel[ATl][0], MWidth * MHeight * 2);    //PATlevel = array[1..9] of array of Word;
 
       iTh := Round(sZRT * iStep);
-      iTh4[0] := Min(32768, iTh);
-      iTh4[1] := iTh4[0];
-      iTh4[2] := iTh4[0];
-      iTh4[3] := iTh4[0];
       iwids := MWidth - iStep;
     //  iwidsm := iwids - 3;
       for y := 0 to MHeight - 1 do   // first smooth in x direction  + Threshold to dZ/dR
@@ -1061,49 +710,7 @@ begin
           Inc(PATL2);
         end;
         xa := iStep + 1;
-        if SupportMMX then   //   doesnt work for some reasons?
-        asm
-          push eax
-          push ebx
-          push ecx
-          push edx
-          mov  ecx, xa
-          mov  edx, PATL2
-          mov  eax, iStep2
-          add  ecx, 4
-          mov  ebx, PATL
-          sub  edx, eax
-     @@1: cmp  ecx, iwids
-          jg   @@3
-          movq   mm4, [edx + eax]      
-          movq   mm1, [edx]            //it1
-          paddw  mm4, iTh4             //PATL2^ + iTh
-          psubw  mm4, sub32k
-          movq   mm2, [edx + eax * 2]  //it2
-          psubw  mm1, sub32k
-          psubw  mm2, sub32k
-          pminsw mm1, mm4              //only signed word, therefore first sub, afterwards add
-          pminsw mm2, mm4
-          paddw  mm1, sub32k
-          paddw  mm2, sub32k
-          pavgw  mm1, mm2              //Average unsigned words
-          pavgw  mm1, [edx + eax]
-          movq   [ebx], mm1
-          add  ebx, 8
-          add  edx, 8
-          add  ecx, 4
-          jmp  @@1
-     @@3: sub  ecx, 4
-          add  edx, eax
-          mov  xa, ecx
-          mov  PATL, ebx
-          mov  PATL2, edx
-          pop  edx
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;  // xa
-        for x := xa to MWidth do
+for x := xa to MWidth do
         begin
           if x > iStep then it1 := PWord(Integer(PATL2) - iStep2)^;
           if x < iwids then it2 := PWord(Integer(PATL2) + iStep2)^;
@@ -1136,11 +743,6 @@ begin
       end;
       iStep := iStep * 2;
     end;  
-
-    if SupportMMX then
-    asm
-      emms
-    end;
 end;
 
 
@@ -1159,11 +761,6 @@ var x, y, x2, y2, ya, xa, xe, ye, xa2, xa2t, iRad: Integer;
     AngMaxArr4: array[0..35, 0..3] of Single;
 begin
   try
-    x := 8064;
-    if supportSSE then
-    asm
-      stmxcsr x
-    end; // if i<>$1f80 then i:=0;   //=8064 }
   //test
 //  for x := 0 to 255 do RoughStat[x] := 0;
     if ASCpar.aZRThreshold < 0.01 then ASCpar.aZRThreshold := 0.01;
@@ -1285,156 +882,43 @@ begin
                     iAngC := fastIntArcTan2(y2, x2);
                     if MultiC then
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  ecx
-                        push  esi
-                        push  edi
-                        movss    xmm7, RM
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movss    xmm5, sZRTLev
-                        rsqrtss  xmm4, xmm4
-                        movzx eax, word [esi]          
-                        movzx ebx, word [esi + 2]
-                        mulss    xmm7, xmm4
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        cvtss2si ecx, xmm7        //iC
-                        shufps   xmm4, xmm4, 0    //R1d
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm2, $88
-                        mov   eax, iAngC
-                        mov   ebx, ecx
-                        shr   ebx, 1
-                        sub   eax, ebx
-                        and   eax, 31
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        minps    xmm0, xmm5
-                        rcpps    xmm2, xmm5     //approx 1/x
-                        lea   esi, [AngMaxArr4 + eax * 8]
-                        mulps    xmm2, xmm0
-                        movaps   xmm4, xmm2
-                        mulps    xmm2, xmm2
-                        mulps    xmm2, xmm4
-                        mulps    xmm2, xmm0
-                        subps    xmm0, xmm2
-                  @ll:  movups   xmm1, [esi]
-                        maxps    xmm1, xmm0
-                        movups   [esi], xmm1
-                        add   esi, 16
-                        dec   ecx
-                        jns   @ll
-                        pop   edi
-                        pop   esi
-                        pop   ecx
-                        pop   ebx
-                        pop   eax
-                      end
-                      else
+                      R1d   := 1 / Sqrt(RadS);
+                      iC    := Round(RM * R1d);
+                      PATL2 := PATL;
+                      PS2   := @AngMaxArr4[(iAngC - (iC shr 1)) and 31, iLevNo];
+                      for x3 := 0 to id4L do
                       begin
-                        R1d   := 1 / Sqrt(RadS);
-                        iC    := Round(RM * R1d);
-                        PATL2 := PATL;
-                        PS2   := @AngMaxArr4[(iAngC - (iC shr 1)) and 31, iLevNo];
-                        for x3 := 0 to id4L do
+                        PS := PS2;
+                        st := (PATL2^ - zp4[x3 + iLevNo]) * R1d;
+                        if st < sZRTLev then
                         begin
-                          PS := PS2;
-                          st := (PATL2^ - zp4[x3 + iLevNo]) * R1d;
-                          if st < sZRTLev then
+                          st3 := st / sZRTLev;
+                          st := st * (1 - st3 * st3 * st3);
+                          for ii := 0 to iC do
                           begin
-                            st3 := st / sZRTLev;
-                            st := st * (1 - st3 * st3 * st3);
-                            for ii := 0 to iC do
-                            begin
-                              if PS^ < st then PS^ := st;
-                              Inc(PS, 4);
-                            end;
+                            if PS^ < st then PS^ := st;
+                            Inc(PS, 4);
                           end;
-                          Inc(PATL2);
-                          Inc(PS2);
                         end;
+                        Inc(PATL2);
+                        Inc(PS2);
                       end;
                     end
                     else
                     begin
-                      if (id4L = 3) and supportSSE then
-                      asm
-                        push  eax
-                        push  ebx
-                        push  esi
-                        push  edi
-                        mov   esi, PATL
-                        lea   edi, zp4
-                        cvtsi2ss xmm4, RadS
-                        movzx eax, word [esi]
-                        movzx ebx, word [esi + 2]
-                        sub   eax, [edi]
-                        sub   ebx, [edi + 4]
-                        shufps   xmm4, xmm4, 0
-                        movss    xmm5, sZRTLev
-                        cvtsi2ss xmm0, eax
-                        cvtsi2ss xmm1, ebx
-                        rsqrtps  xmm4, xmm4       //only 4..6 clocks, not slower than scalar
-                        movzx eax, word [esi + 4]
-                        movzx ebx, word [esi + 6]
-                        sub   eax, [edi + 8]
-                        sub   ebx, [edi + 12]
-                        cvtsi2ss xmm2, eax
-                        cvtsi2ss xmm3, ebx
-                        shufps   xmm5, xmm5, 0
-                        shufps   xmm0, xmm1, 0
-                        shufps   xmm2, xmm3, 0
-                        mov   eax, iAngC
-                        shufps   xmm0, xmm2, $88
-                        add   eax, eax
-                        mulps    xmm0, xmm4
-                        minps    xmm0, xmm5
-                        movups   xmm1, dqword [AngMaxArr4 + eax * 8]
-                        rcpps    xmm2, xmm5
-                        mulps    xmm2, xmm0
-                        movaps   xmm4, xmm2
-                        mulps    xmm2, xmm2
-                        mulps    xmm2, xmm4
-                        mulps    xmm2, xmm0
-                        subps    xmm0, xmm2
-                   @up: maxps    xmm1, xmm0
-                        movups   dqword [AngMaxArr4 + eax * 8], xmm1
-                        pop   edi
-                        pop   esi
-                        pop   ebx
-                        pop   eax
-                      end
-                      else 
+                      PATL2 := PATL;
+                      R1d   := 1 / Sqrt(RadS);
+                      for x3 := iLevNo to iLevNo + id4L do
                       begin
-                        PATL2 := PATL;
-                        R1d   := 1 / Sqrt(RadS);
-                        for x3 := iLevNo to iLevNo + id4L do
+                        st := (PATL2^ - zp4[x3]) * R1d;
+                        if st < sZRTLev then
                         begin
-                          st := (PATL2^ - zp4[x3]) * R1d;
-                          if st < sZRTLev then
-                          begin
-                            st3 := st / sZRTLev;
-                            st := st * (1 - st3 * st3 * st3);
-                            if AngMaxArr4[iAngC, x3] < st then
-                              AngMaxArr4[iAngC, x3] := st;
-                          end;
-                          Inc(PATL2);
+                          st3 := st / sZRTLev;
+                          st := st * (1 - st3 * st3 * st3);
+                          if AngMaxArr4[iAngC, x3] < st then
+                            AngMaxArr4[iAngC, x3] := st;
                         end;
+                        Inc(PATL2);
                       end;
                     end;
                   end;

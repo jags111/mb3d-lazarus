@@ -1074,13 +1074,13 @@ end;
 
 {Invert bytes using assembly}
 function ByteSwap(const a: integer): integer;
-asm
-  bswap eax
+begin
+  Result := ((a and $FF) shl 24) or ((a and $FF00) shl 8) or
+            ((a and $FF0000) shr 8) or ((a shr 24) and $FF);
 end;
 function ByteSwap16(inp:word): word;
-asm
-  bswap eax
-  shr   eax, 16
+begin
+  Result := ((inp and $FF) shl 8) or ((inp shr 8) and $FF);
 end;
 
 {Calculates number of bytes for the number of pixels using the}
@@ -1929,15 +1929,15 @@ begin
   {Load data from stream and validate}
   Result := inherited LoadFromStream(Stream, ChunkName, Size);
   if not Result or (Size < 4) then exit;
-  fKeyword := pAnsiChar(Data);  {Get keyword and compression method bellow}
-  CompressionMethod := pByte(Longint(fKeyword) + Length(fKeyword))^;
+  fKeyword := PAnsiChar(Data);  {Get keyword and compression method bellow}
+  CompressionMethod := PByte(PAnsiChar(fKeyword) + Length(fKeyword))^;
   fText := '';
 
   {In case the compression is 0 (only one accepted by specs), reads it}
   if CompressionMethod = 0 then
   begin
     Output := nil;
-    if DecompressZLIB(pByte(Longint(Data) + Length(fKeyword) + 2),
+    if DecompressZLIB(PByte(OffsetPtr(Data, Length(fKeyword) + 2)),
       Size - Length(fKeyword) - 2, Output, OutputSize, ErrorOutput) then
     begin
       SetLength(fText, OutputSize);
@@ -3110,12 +3110,12 @@ begin
   end;
 
   {Get the image data pointer}
-  Longint(Data) := Longint(Header.ImageData) +
-    Header.BytesPerRow * (ImageHeight - 1);
+  Data := PByte(OffsetPtr(Header.ImageData,
+    Header.BytesPerRow * (ImageHeight - 1)));
   Trans := Header.ImageAlpha;
   {$IFDEF Store16bits}
-  Longint(Extra) := Longint(Header.ExtraImageData) +
-    Header.BytesPerRow * (ImageHeight - 1);
+  Extra := PByte(OffsetPtr(Header.ExtraImageData,
+    Header.BytesPerRow * (ImageHeight - 1)));
   {$ENDIF}
   {Reads each line}
   FOR j := 0 to ImageHeight - 1 do
@@ -3566,8 +3566,8 @@ begin
   end {case Header.ColorType};
 
   {Get the image data pointer}
-  Longint(Data) := Longint(Header.ImageData) +
-    Header.BytesPerRow * (ImageHeight - 1);
+  Data := PByte(OffsetPtr(Header.ImageData,
+    Header.BytesPerRow * (ImageHeight - 1)));
   Trans := Header.ImageAlpha;
 
   {Writes each line}
@@ -4164,10 +4164,17 @@ begin
   else if Source is TPNGObject then
     AssignPNG(Source as TPNGObject)
   {Copy contents from a TBitmap}
-  {$IFDEF UseDelphi}else if Source is TBitmap then
+  {$IFDEF UseDelphi}
+  else if Source is TBitmap then
     with Source as TBitmap do
       AssignHandle(Handle, Transparent,
-        ColorToRGB(TransparentColor)){$ENDIF}
+        ColorToRGB(TransparentColor))
+  {$ELSE}
+  else if Source is TBitmap then
+    with TBitmap(Source) do
+      AssignHandle(Handle, Transparent,
+        ColorToRGB(TransparentColor))
+  {$ENDIF}
   {Unknown source, let ancestor deal with it}
   else
     inherited;
@@ -4361,20 +4368,11 @@ end;
   RGBQUAD = tagRGBQUAD;
 }                              // edx           eax
 function TPngObject.RGB2Quad(RGB: pRGBPixel): TRGBQuad;
-{begin
+begin
     Result.rgbBlue := RGB.B;
     Result.rgbGreen := RGB.G;
     Result.rgbRed := RGB.R;
-    Result.rgbReserved := 0; //}
-asm
-  push ecx
-  mov  ax, [edx]
-  mov  [esp], ax
-  mov  al, [edx + 2]
-  mov  [esp + 2], al
-  mov  eax, [esp]
-  and  eax, $00FFFFFF
-  pop  edx
+    Result.rgbReserved := 0;
 end;
 
 {Draws using partial transparency}
@@ -4494,8 +4492,8 @@ begin
   {Obtains image pointers}
   ImageData := BufferBits;
   AlphaSource := Header.ImageAlpha;
-  Longint(ImageSource) := Longint(Header.ImageData) +
-    Header.BytesPerRow * Longint(Header.Height - 1);
+  ImageSource := pByteArray(OffsetPtr(Header.ImageData,
+    Header.BytesPerRow * Longint(Header.Height - 1)));
   ImageSourceOrg := ImageSource;
 
   case Header.BitmapInfo.bmiHeader.biBitCount of
@@ -4524,11 +4522,12 @@ begin
           end;
 
         {Move pointers}
-        inc(Longint(ImageData), BytesPerRowDest);
+        ImageData := pPixelLine(OffsetPtr(ImageData, BytesPerRowDest));
         if Stretch then j2 := trunc(j / FactorY) else j2 := j;
-        Longint(ImageSource) := Longint(ImageSourceOrg) - BytesPerRowSrc * j2;
-        Longint(AlphaSource) := Longint(Header.ImageAlpha) +
-          BytesPerRowAlpha * j2;
+        ImageSource := pByteArray(OffsetPtr(ImageSourceOrg,
+          -PtrInt(BytesPerRowSrc) * j2));
+        AlphaSource := pByteArray(OffsetPtr(Header.ImageAlpha,
+          PtrInt(BytesPerRowAlpha) * j2));
       end;
     {Palette images with 1 byte for each pixel}
     1,4,8: if Header.ColorType = COLOR_GRAYSCALEALPHA then
@@ -4547,11 +4546,12 @@ begin
           end;
 
         {Move pointers}
-        Longint(ImageData) := Longint(ImageData) + BytesPerRowDest;
+        ImageData := pPixelLine(OffsetPtr(ImageData, BytesPerRowDest));
         if Stretch then j2 := trunc(j / FactorY) else j2 := j;
-        Longint(ImageSource) := Longint(ImageSourceOrg) - BytesPerRowSrc * j2;
-        Longint(AlphaSource) := Longint(Header.ImageAlpha) +
-          BytesPerRowAlpha * j2;
+        ImageSource := pByteArray(OffsetPtr(ImageSourceOrg,
+          -PtrInt(BytesPerRowSrc) * j2));
+        AlphaSource := pByteArray(OffsetPtr(Header.ImageAlpha,
+          PtrInt(BytesPerRowAlpha) * j2));
       end
     else {Palette images}
     begin
@@ -4596,9 +4596,10 @@ begin
         until i >= Integer(W);
 
         {Move pointers}
-        Longint(ImageData) := Longint(ImageData) + BytesPerRowDest;
+        ImageData := pPixelLine(OffsetPtr(ImageData, BytesPerRowDest));
         if Stretch then j2 := trunc(j / FactorY) else j2 := j;
-        Longint(ImageSource) := Longint(ImageSourceOrg) - BytesPerRowSrc * j2;
+        ImageSource := pByteArray(OffsetPtr(ImageSourceOrg,
+          -PtrInt(BytesPerRowSrc) * j2));
       end
     end {Palette images}
   end {case Header.BitmapInfo.bmiHeader.biBitCount};
@@ -4860,7 +4861,7 @@ end;
 {Loads the png from a resource ID}
 procedure TPngObject.LoadFromResourceID(Instance: HInst; ResID: Integer);
 begin
-  LoadFromResourceName(Instance, AnsiString(ResID));
+  LoadFromResourceName(Instance, AnsiString(IntToStr(ResID)));
 end;
 
 {Assigns this tpngobject to another object}
@@ -4988,7 +4989,7 @@ function TPngObject.GetAlphaScanline(const LineIndex: Integer): pByteArray;
 begin
   with Header do
     if (ColorType = COLOR_RGBALPHA) or (ColorType = COLOR_GRAYSCALEALPHA) then
-      Longint(Result) := Longint(ImageAlpha) + (LineIndex * Longint(Width))
+      Result := pByteArray(OffsetPtr(ImageAlpha, LineIndex * Longint(Width)))
     else Result := nil;  {In case the image does not use alpha information}
 end;
 
@@ -4997,8 +4998,8 @@ end;
 function TPngObject.GetExtraScanline(const LineIndex: Integer): Pointer;
 begin
   with Header do
-    Longint(Result) := (Longint(ExtraImageData) + ((Longint(Height) - 1) *
-      BytesPerRow)) - (LineIndex * BytesPerRow);
+    Result := OffsetPtr(ExtraImageData, ((Longint(Height) - 1) * BytesPerRow) -
+      (LineIndex * BytesPerRow));
 end;
 {$ENDIF}
 
@@ -5006,8 +5007,8 @@ end;
 function TPngObject.GetScanline(const LineIndex: Integer): Pointer;
 begin
   with Header do
-    Longint(Result) := (Longint(ImageData) + ((Longint(Height) - 1) *
-      BytesPerRow)) - (LineIndex * BytesPerRow);
+    Result := OffsetPtr(ImageData, ((Longint(Height) - 1) * BytesPerRow) -
+      (LineIndex * BytesPerRow));
 end;
 
 {Initialize gamma table}

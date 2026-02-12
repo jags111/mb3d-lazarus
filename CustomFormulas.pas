@@ -702,6 +702,7 @@ var n, i, j: Integer;
     Formulaname: String;
     p: Pointer;
     FreeParseResult: Boolean;
+    FileOpened: Boolean;
 const                                                    //DEoption > 0 if analytic on X4
     cOptions: String = '.SSE2.DESC.SIPO.RSTO.SSE3.SSSE.SSE4.VERS.DEOP.DIFS.ADES.';
     cOptions2: String = '.DOUBLE.SINGLE.INTEGER.DOUBLEANGLE.SINGLEANGLE.3DOUBLEANGLES.3SINGLEANGLES.BOXSCALE.FOLDING.DSQUARE.'+
@@ -719,6 +720,7 @@ const                                                    //DEoption > 0 if analy
 
 begin
     Result := False;
+    FileOpened := False;
     AssignFile(f, FileName);
     if Assigned(ParseResult) then begin
       FreeParseResult := False;
@@ -745,6 +747,7 @@ begin
         dADEscale   := 1;
         dRstop      := 16;
         Reset(f);
+        FileOpened := True;
         LoadNextStr;
         if s = '[OPTIONS]' then
         begin
@@ -1032,8 +1035,14 @@ begin
       except
         Result := False;
       end;
-      CloseFile(f);
+      if FileOpened then
+      begin
+        CloseFile(f);
+        FileOpened := False;
+      end;
   finally
+    if FileOpened then
+      CloseFile(f);
     if FreeParseResult then
       ParseResult.Free;
   end;

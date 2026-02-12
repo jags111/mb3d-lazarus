@@ -208,8 +208,8 @@ begin
 end;
 
 function RdTsc: int64;
-asm
-   db $0f, $31 // RdTsc
+begin
+  Result := GetTickCount64;
 end;
 
 procedure TNaviCalcThread.CalculateNormals(var NN: Single);

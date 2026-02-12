@@ -689,16 +689,16 @@ end;
 
                                   //  ebp+8          eax
 procedure MakeCubicWeightsFromT(const t: Single; var sv: TSVec);  //all weights 6 times bigger!
-const s3: Single = 3;
-    s6: Single = 6;
-{begin
-    sv[3] := t*t*t;
-    sv[2] := 3*t*t;
-    sv[0] := -sv[3] + sv[2] - 2*t;
-    sv[1] := 3*sv[3] - 2*sv[2] - 3*t + 6;
-    sv[2] := -3*sv[3] + sv[2] + 6*t;
-    sv[3] := sv[3] - t;              }
-asm
+var t2, t3: Single;
+begin
+    t3 := t*t*t;
+    t2 := 3*t*t;
+    sv[0] := -t3 + t2 - 2*t;
+    sv[1] := 3*t3 - 2*t2 - 3*t + 6;
+    sv[2] := -3*t3 + t2 + 6*t;
+    sv[3] := t3 - t;
+end;
+{asm  //original asm version
     fld  dword [ebp + 8]
     fld  st
     fmul st, st      //t*t,t
@@ -728,7 +728,7 @@ asm
     fmul s6
     faddp
     fstp dword [eax + 8]
-end;
+end;}
                         //0..16383
 function GetGaussFuncNavi(iL1, iL2: Integer): Single;
 var i1, i2: Integer;
@@ -803,37 +803,10 @@ begin //new function for tabs[0..(127)255]  (62)122 is midpoint=0 of DotP
     end
     else t := Frac(t);
     w := MakeSplineCoeff(t);     // MakeCubicWeightsFromT(t, w);
-    if SupportSSE then
-    asm
-      mov edx, Tnr
-      shl edx, 7
-      add edx, ip
-      lea eax, [DiffCosTabNsmall + edx * 4]
-      movups xmm2, w
-      movups xmm0, [eax]
-      movups xmm1, [eax + $800]
-      mulps  xmm0, xmm2
-      mulps  xmm1, xmm2
-      movaps xmm3, xmm0
-      unpcklps xmm3, xmm1
-      unpckhps xmm0, xmm1
-      addps   xmm3, xmm0
-      movhlps xmm0, xmm3
-      addps  xmm3, xmm0     
-      movaps xmm2, xmm3
-      shufps xmm2, xmm2, 1
-      subss  xmm2, xmm3
-      mulss  xmm2, Rough
-      addss  xmm2, xmm3
-      movss  Result, xmm2
-    end
-    else
-    begin
-      p1 := @DiffCosTabNsmall[Tnr][ip];
-      Result := p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3]; 
-      p1 := @DiffCosTabNsmall[Tnr + 4][ip];
-      Result := (Result + Rough * (p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3] - Result));
-    end;
+    p1 := @DiffCosTabNsmall[Tnr][ip];
+    Result := p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3];
+    p1 := @DiffCosTabNsmall[Tnr + 4][ip];
+    Result := (Result + Rough * (p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3] - Result));
 end;
 
 function GetCosTabValSqr(const Tnr: Integer; const DotP, Rough: Single): Single;
@@ -856,38 +829,10 @@ begin //new function for tabs[0..127]  62 is midpoint=0 of DotP
     end
     else t := Frac(t);
     w := MakeSplineCoeff(t);
-    if SupportSSE then
-    asm
-      mov edx, Tnr
-      shl edx, 7
-      add edx, ip
-      lea eax, [DiffCosTabNsmall + edx * 4]
-      movups xmm2, w
-      movups xmm0, [eax]
-      movups xmm1, [eax + $800]
-      mulps  xmm0, xmm2
-      mulps  xmm1, xmm2
-      movaps xmm3, xmm0
-      unpcklps xmm3, xmm1
-      unpckhps xmm0, xmm1
-      addps   xmm3, xmm0
-      movhlps xmm0, xmm3
-      addps  xmm3, xmm0
-      mulps  xmm3, xmm3
-      movaps xmm2, xmm3
-      shufps xmm2, xmm2, 1
-      subss  xmm2, xmm3
-      mulss  xmm2, Rough
-      addss  xmm2, xmm3
-      movss  Result, xmm2
-    end
-    else   
-    begin
-      p1 := @DiffCosTabNsmall[Tnr][ip];
-      Result := Sqr(p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3]);
-      p1 := @DiffCosTabNsmall[Tnr + 4][ip];
-      Result := (Result + Rough * (Sqr(p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3]) - Result));
-    end;
+    p1 := @DiffCosTabNsmall[Tnr][ip];
+    Result := Sqr(p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3]);
+    p1 := @DiffCosTabNsmall[Tnr + 4][ip];
+    Result := (Result + Rough * (Sqr(p1[0] * w[0] + p1[1] * w[1] + p1[2] * w[2] + p1[3] * w[3]) - Result));
 end;
 
 procedure TLightAdjustForm.SetLightFromHeader(var Header: TMandHeader10);

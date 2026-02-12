@@ -903,11 +903,11 @@ end;
 
 
 function Clamp255(i: Integer): Integer;
-asm
-    cmp eax, 255
-    jle @up
-    mov eax, 255
-@up:
+begin
+    if i > 255 then
+      Result := 255
+    else
+      Result := i;
 end;
 
 procedure Lighten(pc: PCardinal; b: Byte);

@@ -24,6 +24,7 @@ type
     Button2: TButton;
     Edit2: TEdit;
     Button3: TButton;
+    Button5: TButton;
     OpenDialog4: TOpenDialog;
     SpeedButton11: TSpeedButton;
     GroupBox1: TGroupBox;
@@ -131,6 +132,7 @@ type
     procedure Edit6Change(Sender: TObject);
     procedure Edit3Change(Sender: TObject);
     procedure Button4Click(Sender: TObject);
+    procedure Button5Click(Sender: TObject);
     procedure Timer3Timer(Sender: TObject);
     procedure SpeedButton10Click(Sender: TObject);
     procedure Edit5Change(Sender: TObject);
@@ -168,6 +170,7 @@ type
     procedure StartCalc;
     procedure ShowProjectName;
     procedure EndRendering;
+    procedure BatchImportParameters;
   protected
     procedure WmThreadReady(var Msg: TMessage); message WM_ThreadReady;
   public
@@ -243,6 +246,12 @@ begin
     begin
       iActiveThreads := CalcThreadStats.iTotalThreadCount;
       Timer3.Enabled := True;
+    end
+    else
+    begin
+      AniOption := 0;
+      Mand3DForm.EnableButtons;
+      Invalidate;
     end;
 end;
 
@@ -375,6 +384,7 @@ begin
     Button2.Enabled := (Button2.Caption = 'Pause rendering');
     Button3.Enabled := False;
     Button4.Enabled := False;
+    Button5.Enabled := False;
     if AniOption > 0 then
     begin
       Mand3dForm.UpDown1.Enabled := False;
@@ -394,6 +404,7 @@ begin
     SpeedButton11.Enabled := True;
     Edit1.Enabled     := True;
     Button3.Enabled   := True;
+    Button5.Enabled   := True;
     Button2.Enabled   := HeaderCount > 1;
     Button4.Enabled   := Button2.Enabled and not AniPreviewForm.Visible;
     UpDown3.Enabled := True;
@@ -595,6 +606,98 @@ procedure TAnimationForm.Button3Click(Sender: TObject);
 begin
     AniOutputFolder := GetDirectory(IniDirs[5], AnimationForm);
     Edit2.Text := AniOutputFolder;
+end;
+
+procedure TAnimationForm.BatchImportParameters;
+var
+  Dlg: TOpenDialog;
+  TmpHeader: TMandHeader10;
+  TmpHAddon: THeaderCustomAddon;
+  TmpCustom: array[0..5] of TCustomFormula;
+  I, ImportedCount, FailedCount, IntervalFrames, J: Integer;
+  OldAutoNext: Boolean;
+begin
+  if isCalculating then Exit;
+
+  IntervalFrames := Max(1, StrToIntTry(Edit5.Text, 50));
+  Dlg := TOpenDialog.Create(Self);
+  try
+    Dlg.Options := [ofFileMustExist, ofAllowMultiSelect, ofEnableSizing];
+    Dlg.Filter := 'Parameter files (*.m3p;*.json)|*.m3p;*.json|M3P (*.m3p)|*.m3p|JSON (*.json)|*.json';
+    Dlg.InitialDir := IniDirs[1];
+    Dlg.Title := 'Select parameter files to import as keyframes';
+    if not Dlg.Execute then Exit;
+
+    for I := 0 to 5 do
+      IniCustomF(@TmpCustom[I]);
+    try
+      FillChar(TmpHeader, SizeOf(TmpHeader), 0);
+      FillChar(TmpHAddon, SizeOf(TmpHAddon), 0);
+      TmpHAddon.bHCAversion := 1;
+      TmpHAddon.bHybOpt2 := $151;
+      for J := 0 to 5 do
+      begin
+        TmpHAddon.Formulas[J].iItCount := 0;
+        TmpHAddon.Formulas[J].iFnr := -1;
+        TmpHAddon.Formulas[J].CustomFname[0] := 0;
+        TmpHAddon.Formulas[J].dOptionValue[0] := 8;
+      end;
+      TmpHAddon.Formulas[0].iItCount := 1;
+      TmpHAddon.Formulas[0].iFnr := 0;
+      TmpHeader.PCFAddon := @TmpHAddon;
+      for I := 0 to 5 do
+        TmpHeader.PHCustomF[I] := @TmpCustom[I];
+
+      ImportedCount := 0;
+      FailedCount := 0;
+      OldAutoNext := CheckBox1.Checked;
+      CheckBox1.Checked := True;
+      try
+        for I := 0 to Dlg.Files.Count - 1 do
+        begin
+          TmpHeader.PCFAddon := @TmpHAddon;
+          if LoadParameter(TmpHeader, Dlg.Files[I], False) then
+          begin
+            CurrentNr := HeaderCount + 1;
+            InsertFromHeader(@TmpHeader);
+            if HeaderCount > 0 then
+              KeyFrames[KFposLUT[HeaderCount - 1]].KFcount := IntervalFrames;
+            // Render preview for this keyframe before importing the next one.
+            // Batch import triggers RenderPrevBMP asynchronously; waiting here avoids black/overwritten previews.
+            while AniOption <> 0 do
+            begin
+              Application.ProcessMessages;
+              Sleep(1);
+            end;
+            Inc(ImportedCount);
+          end
+          else
+            Inc(FailedCount);
+        end;
+      finally
+        CheckBox1.Checked := OldAutoNext;
+      end;
+    finally
+      for I := 0 to 5 do
+        FreeCF(@TmpCustom[I]);
+    end;
+  finally
+    Dlg.Free;
+  end;
+
+  if ImportedCount > 0 then
+  begin
+    CurrentNr := HeaderCount;
+    calcTimeForPreviewRender;
+    Invalidate;
+  end;
+  Mand3DForm.OutMessage('Batch parameter import finished. Added: ' + IntToStr(ImportedCount) +
+                        ', Failed: ' + IntToStr(FailedCount));
+end;
+
+procedure TAnimationForm.Button5Click(Sender: TObject);
+begin
+  BatchImportParameters;
 end;
 
 function TAnimationForm.LoadAni(FileName: String): Boolean;          //Load Ani file

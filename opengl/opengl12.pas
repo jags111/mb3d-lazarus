@@ -270,7 +270,7 @@ uses
   gpc;
 {$ENDIF}
 
-{$IFDEF WIN32}
+{$IFDEF WINDOWS}
   {$IFNDEF __GPC__}
   Windows;
   {$ENDIF}
@@ -7048,7 +7048,7 @@ function LoadOpenGL: Boolean;
 function LoadOpenGLFromLibrary(GLName, GLUName: PChar): Boolean;
 function IsOpenGLLoaded: Boolean;
 
-{$ifdef Win32}
+{$ifdef WINDOWS}
 procedure ActivateRenderingContext(DC: HDC; RC: HGLRC); 
 function CreateRenderingContext(DC: HDC; Options: TRCOptions; ColorBits, StencilBits, AccumBits, AuxBuffers: Integer; Layer: Integer; var Palette: HPALETTE): HGLRC; 
 function CurrentDC: HDC;
@@ -7083,7 +7083,7 @@ var
   LastPixelFormat: Integer; 
   ActivationRefCount: Integer;       
 
-{$ifdef Win32}
+{$ifdef WINDOWS}
 const
   INVALID_MODULEHANDLE = 0; 
 
@@ -7110,12 +7110,12 @@ resourcestring
   SDeleteContextFailed = 'wglDeleteContext failed'; 
   SContextInUse = 'Cannot delete rendering context. It is still in use by another thread.'; 
 
-{$ifdef Win32}
+{$ifdef WINDOWS}
   SDefaultGLLibrary = 'OpenGL32.dll'; 
   SDefaultGLULibrary = 'GLU32.dll'; 
 {$endif}
 
-{$ifdef UNIX}
+{$if defined(UNIX) and not defined(WINDOWS)}
   SDefaultGLLibrary = 'libGL.so'; 
   SDefaultGLULibrary = 'libGLU.so'; 
 {$endif}
@@ -9957,10 +9957,9 @@ end;
 {$ifdef FPC}
 const Default8087CW: Word = $1332;
 
-{$ASMMODE INTEL}
-procedure Set8087CW(NewCW: Word); Assembler;
-asm
-  MOV Default8087CW, AX
+procedure Set8087CW(NewCW: Word);
+begin
+  Default8087CW := NewCW;
 end;
 {$endif}
 

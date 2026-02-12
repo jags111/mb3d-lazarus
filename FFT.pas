@@ -17,61 +17,9 @@ implementation
 uses MB3DMaps, DivUtils;
 
 procedure fill0bytes(const p: Pointer; const anz: Integer; const useSSE: Boolean);
-var x, offs, x4: Integer;
-    p1: PByte;
-    pc: PCardinal;
 begin
-    p1 := p;
-    if useSSE then
-    begin
-      offs := 16 - (Cardinal(p1) and $0000000F);
-      if offs = 16 then offs := 0;
-      if offs <= anz then
-      begin
-        for x := 1 to offs do
-        begin
-          p1^ := 0;
-          Inc(p1);
-        end;
-        x4 := (anz - offs) shr 4;
-        if x4 > 0 then
-        begin
-          asm
-            push eax
-            push ecx
-            mov  ecx, x4
-            mov  eax, p1
-            xorps xmm0, xmm0
-    @loop:  movaps [eax], xmm0
-            add  eax, 16
-            sub  ecx, 1
-            jnz  @loop
-            mov  p1, eax
-            pop  ecx
-            pop  eax
-          end;
-          offs := offs + (x4 shl 4);
-        end;
-      end
-      else offs := 0;
-    end
-    else
-    begin
-      offs := anz shr 2;
-      pc := PCardinal(p1);
-      for x := 1 to offs do
-      begin
-        pc^ := 0;
-        Inc(pc);
-      end;
-      p1 := PByte(pc);
-      offs := offs shl 2;
-    end;
-    for x := offs to anz - 1 do
-    begin
-      p1^ := 0;
-      Inc(p1);
-    end;
+    if (p = nil) or (anz <= 0) then Exit;
+    FillChar(p^, anz, 0);
 end;
 
 function fftlaenge(const xx: Integer): Integer;
@@ -171,79 +119,8 @@ begin
   fl2 := FFTlength shr 1;
   fl3 := fl2;
   l := 1; 
-  if SupportSSE2 then
+  while l <= fl2 do
   begin
-    asm
-       push edx
-       push ecx
-       push ebx
-       push eax
-       push esi
-       push edi
-       mov  ebx, pFFTreal
-       mov  ecx, pFFTimag
-       movsd  xmm7, d
-       shufpd xmm7, xmm7, 0
-       mov  eax, l
-@loo0: shl  eax, 1                         // while l<=fl2
-       mov  edi, eax                       // war: ischritt, eax
-       xor  eax, eax                       // eax=m
-       mov  tabnr, eax
-@loo1: mov  edx, tabnr                     // for m:=0 to l-1
-       mov  esi, pFFTcos
-       movlpd xmm3, [esi + edx * 8]
-       mov  esi, pFFTsin
-       movlpd xmm4, [esi + edx * 8]        
-       shufpd xmm3, xmm3, 0                // xmm3 = [wichreal, wichreal]
-       shufpd xmm4, xmm4, 0                // xmm4 = [wichimag, wichimag]
-       mulpd  xmm4, xmm7                   // xorpd xmm4, [sign]
-       mov  edx, eax                       // edx=i=m
-@loo2: mov  esi, edx
-       add  esi, l                         // j=i+l
-       movlpd xmm0, [ebx + esi * 8]        //          hi    lo
-       movhpd xmm0, [ecx + esi * 8]        // xmm0 = [imag, real]
-       movapd xmm1, xmm0
-       shufpd xmm1, xmm1, 1                // xmm1 = [real, imag]  (,1=swap)
-       mulpd  xmm0, xmm3                   // xmm0 = [imag*wichreal, real*wichreal]
-       mulpd  xmm1, xmm4                   // xmm1 = [real*wichimag, imag*wichimag]
-       movapd xmm2, xmm0
-       addpd  xmm0, xmm1                   // xmm0 = [i*wr+r*wi, r*wr+i*wi]
-       subpd  xmm2, xmm1                   // xmm2 = [i*wr-r*wi, r*wr-i*wi]
-       shufpd xmm2, xmm0, 2                // xmm2 = [i*wr+r*wi, r*wr-i*wi]?
-                                           //          tmpimag    tmpreal
-       movlpd xmm0, [ebx + edx * 8]
-       movhpd xmm0, [ecx + edx * 8]        // xmm0 = [imag_i, real_i]
-       movapd xmm1, xmm0
-       subpd  xmm0, xmm2
-       addpd  xmm1, xmm2
-       movlpd [ebx + esi * 8], xmm0
-       movhpd [ecx + esi * 8], xmm0
-       movlpd [ebx + edx * 8], xmm1
-       movhpd [ecx + edx * 8], xmm1
-       add  edx, edi
-       cmp  edx, fftlength
-       jl   @loo2
-       mov  esi, fl3
-       add  tabnr, esi
-       add  eax, 1
-       cmp  eax, l           // for m:=0 to l-1
-       jl   @loo1
-       shr  fl3, 1
-       mov  eax, edi         // ischritt
-       mov  l, eax
-       cmp  eax, fl2         // while l<=fl2
-       jle  @loo0
-       pop  edi
-       pop  esi
-       pop  eax
-       pop  ebx
-       pop  ecx
-       pop  edx
-    end;
-  end
-  else
-    while l <= fl2 do
-    begin
       ischritt := l shl 1;
       tabnr := 0;
       for m := 0 to l - 1 do

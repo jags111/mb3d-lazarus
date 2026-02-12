@@ -2437,7 +2437,7 @@ object Mand3DForm: TMand3DForm
           object Button8: TSpeedButton
             Left = 2
             Top = 3
-            Width = 40
+            Width = 34
             Height = 31
             Hint = 'Save complete M3I'
             Caption = 'm3i'
@@ -2446,31 +2446,32 @@ object Mand3DForm: TMand3DForm
             OnClick = Button8Click
           end
           object Button4: TSpeedButton
-            Left = 84
+            Left = 74
             Top = 3
-            Width = 40
+            Width = 34
             Height = 30
             Hint = 'Save parameters only'
             Caption = 'm3p'
-            ParentShowHint = False
-            ShowHint = True
-            OnClick = Button4Click
-          end
+          ParentShowHint = False
+          ShowHint = True
+          OnClick = Button4Click
+          OnMouseDown = Button4MouseDown
+        end
           object SpeedButton7: TSpeedButton
-            Left = 184
+            Left = 156
             Top = 3
-            Width = 69
+            Width = 52
             Height = 30
             Hint = 'Save parameters to Clipboard as text,'#13#10'afterwards you can press ctrl+v to insert the text somewhere else.'
-            Caption = 'To Clipboard'
+            Caption = 'To Clip'
             ParentShowHint = False
             ShowHint = True
             OnClick = SpeedButton7Click
           end
           object SpeedButton29: TSpeedButton
-            Left = 130
+            Left = 110
             Top = 3
-            Width = 49
+            Width = 44
             Height = 30
             Hint = 'Save image + parameters'
             Caption = 'JPEG+P'
@@ -2478,8 +2479,19 @@ object Mand3DForm: TMand3DForm
             ShowHint = True
             OnClick = SpeedButton29Click
           end
+          object SpeedButton36: TSpeedButton
+            Left = 210
+            Top = 3
+            Width = 43
+            Height = 30
+            Hint = 'Batch convert parameter files between m3p and json'
+            Caption = 'Batch'
+            ParentShowHint = False
+            ShowHint = True
+            OnClick = SpeedButton36Click
+          end
           object CheckBox16: TCheckBox
-            Left = 44
+            Left = 38
             Top = 9
             Width = 36
             Height = 20
@@ -2744,14 +2756,16 @@ object Mand3DForm: TMand3DForm
   end
   object SaveDialog2: TSaveDialog
     DefaultExt = 'm3p'
-    Filter = 'Mandel3D Parameter  (*.m3p)|*.m3p'
+    Filter = 'Mandel3D Parameter (*.m3p)|*.m3p|Mandel3D Parameter JSON (*.json)|*.json'
     Options = [ofOverwritePrompt, ofHideReadOnly, ofEnableSizing]
     Left = 168
     Top = 72
   end
   object OpenDialog1: TOpenDialog
     DefaultExt = 'm3p'
-    Filter = 'M3D parameter (*.m3p)|*.m3p'
+    Filter = 
+      'M3D parameter (*.m3p;*.json)|*.m3p;*.json|M3D parameter binary (*.m3p)' +
+      '|*.m3p|M3D parameter JSON (*.json)|*.json'
     Left = 104
     Top = 72
   end

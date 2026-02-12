@@ -143,10 +143,6 @@ begin
   Application.ShowException(E);
 end;
 begin
-  AssignFile(LogFile, 'mb3d_startup.log');
-  Rewrite(LogFile);
-  Writeln(LogFile, 'Startup: ', DateTimeToStr(Now));
-  CloseFile(LogFile);
   try
   {$IFNDEF FPC}
   SetMinimumBlockAlignment(mba16Byte);

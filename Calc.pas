@@ -61,24 +61,7 @@ begin
 end;   }
 
 function RMcalcVLight(StepCount: Single): Integer;
-asm
-    push ecx
-    fld  dword [ebp + 8]
-    fistp dword [esp]
-    mov  eax, [esp]
-    cmp  eax, 16383
-    jle  @1
-    mov  eax, 16383
-@1: bsr  ecx, eax
-    jz   @2
-    sub  ecx, 6
-    jle  @2
-    shr  eax, cl
-    shl  ecx, 7
-    or   eax, ecx
-@2: pop  ecx
-end;
-{var i, i2: Integer;   //ebp+8
+var i, i2: Integer;
 begin
     if StepCount > 16383 then i := 16383 else i := Round(StepCount);
     i2 := 0;
@@ -88,7 +71,7 @@ begin
       Inc(i2);
     end;
     Result := i or (i2 shl 7);
-end;  }
+end;
 
 procedure IniCalcMaps(Header: TPMandHeader10); //todo: scan Formulas for 'MAP' + integer and get value from varpointer
 var i, i2, j, n, c, Mcount: Integer;
@@ -697,82 +680,13 @@ go1:          It3Dex.ItResultI := DEcombRec.bufIt3DItResultI;
 end;
                                                             //dsG negative?
 procedure RMCalcRoughness(N: TPVec3D; var sRough: Single; dt2, dsG: PDouble);
-{begin                  //  eax          edx               ecx  [ebp+8]
-  //     dT2 := Noffset * 0.5 / (dM * StepSNorm);
-    sRough := Clamp01D(Sqrt(d1em100 + dSG^ * 7 * Sqr(dt2^) /    //was: fp overflow  vals about 1e-100 ?
-                         (d1em100 + Sqr(N[0]) + Sqr(N[1]) + Sqr(N[2]))) - 0.05);  //}
-asm
-    cmp  SupportSSE2, 0
-    jz   @@1
-    movupd xmm0, [eax]
-    movsd  xmm1, [eax + 16]
-    movsd  xmm2, [ecx]
-    mulpd  xmm0, xmm0
-    mulsd  xmm1, xmm1
-    mulsd  xmm2, xmm2
-    addsd  xmm1, xmm0
-    mov  eax, [ebp + 8]
-    unpckhpd xmm0, xmm0
-    mulsd  xmm2, [eax]
-    addsd  xmm1, xmm0
-    mulsd  xmm2, d7
-    addsd  xmm1, d1em40
-    addsd  xmm2, d1em40
-    xorpd  xmm3, xmm3
-    divsd  xmm2, xmm1
-    maxsd  xmm2, xmm3
-    sqrtsd xmm2, xmm2
-    subsd  xmm2, d005
-    maxsd  xmm2, xmm3
-    minsd  xmm2, d1p0
-    cvtsd2ss xmm4, xmm2
-    movss  [edx], xmm4
-    jmp  @end
-@@1:
-    fld  qword [eax]
-    fmul st, st
-    fld  qword [eax + 8]
-    fmul st, st
-    faddp
-    fld  qword [eax + 16]
-    fmul st, st
-    faddp
-    fadd d1em100
-    mov  eax, [ebp + 8]
-    fld  qword [ecx]
-    fmul st, st
-    fmul qword [eax]
-    fmul s7
-    fadd d1em100
-    fdivrp
-    ftst
-    fnstsw ax
-    shr  ah, 1
-    jnc  @1
-    fstp st
-    fldz
-@1: fsqrt
-    fld  s005       //0.05, sR'
-    fcom st(1)
-    fnstsw ax
-    shr  ah, 1
-    jc   @up
-    fcompp
-    xor  eax, eax
-    mov  [edx], eax
-    jmp  @end
-@up:
-    fsubp
-    fld1
-    fcomp st(1)
-    fnstsw ax
-    and  ah, 41H
-    jz   @up2
-    fstp st
-    fld1
-@up2:
-    fstp dword [edx]
-@end:
+var denom, num, val: Double;
+begin
+  // dT2 := Noffset * 0.5 / (dM * StepSNorm);
+  denom := d1em100 + Sqr(N[0]) + Sqr(N[1]) + Sqr(N[2]);
+  num := d1em100 + dsG^ * 7 * Sqr(dt2^);
+  val := Sqrt(num / denom) - 0.05;
+  sRough := Clamp01D(val);
 end;
 
 procedure RMCalculateNormals(pMCTparas: PMCTparameter; var NN: Single);
@@ -1102,81 +1016,22 @@ end;
 
 procedure RMCalculateStartPos(pMCTparas: PMCTparameter; ix, iy: Integer);
                                 //eax                   edx  ecx
-{begin
+begin
     with pMCTparas^ do
     begin
-      pIt3Dext.C1 := Ystart[0] + Vgrads[0,0] * ix + Vgrads[1,0] * iy;
-      pIt3Dext.C2 := Ystart[1] + Vgrads[0,1] * ix + Vgrads[1,1] * iy;
-      pIt3Dext.C3 := Ystart[2] + Vgrads[0,2] * ix + Vgrads[1,2] * iy;
-    end; }
-asm
-    add  eax, $78
-    cmp  dword [eax + TMCTparameter.MCTCameraOptic - $78], 2
-    jne  @@2
-    mov  ecx, dword [eax + TMCTparameter.pIt3Dext - $78]
-    fld  qword [eax + TMCTparameter.Ystart - $78]
-    fld  qword [eax + TMCTparameter.Ystart - $78 + 8]
-    fld  qword [eax + TMCTparameter.Ystart - $78 + 16]
-    fstp qword [ecx + TIteration3Dext.C3]
-    fstp qword [ecx + TIteration3Dext.C2]
-    fstp qword [ecx + TIteration3Dext.C1]
-    ret
-@@2:
-    cmp  SupportSSE2, 0
-    jz @@1
-    push ecx
-    push edx
-    cvtpi2pd xmm7, [esp]  //xx,yy
-    mov  ecx, dword [eax + TMCTparameter.pIt3Dext - $78]  //+68
-    lea  edx, [eax + $78]   //TMCTparameter.Ystart
-    movapd   xmm6, xmm7
-    unpckhpd xmm7, xmm7   //yy,yy
-    unpcklpd xmm6, xmm6   //xx,xx
-    movupd xmm0, [eax + TMCTparameter.Vgrads - $78]
-    movupd xmm2, [eax + TMCTparameter.Vgrads - $60]
-    movupd xmm4, [edx + TMCTparameter.Ystart - $78 - $78]
-    mulpd  xmm0, xmm6
-    mulsd  xmm6, [eax + TMCTparameter.Vgrads - $68]
-    mulpd  xmm2, xmm7
-    mulsd  xmm7, [eax + TMCTparameter.Vgrads - $50]
-    addpd  xmm0, xmm2
-    addsd  xmm6, xmm7
-    addpd  xmm0, xmm4
-    addsd  xmm6, [edx + TMCTparameter.Ystart - $78 - $68]
-    movupd [ecx + TIteration3Dext.C1], xmm0
-    movsd  [ecx + TIteration3Dext.C3], xmm6
-    pop  edx
-    pop  ecx
-    ret
-@@1:
-    push ecx
-    fild dword [esp]
-    push edx
-    fild dword [esp]  //xx,yy
-    mov  ecx, dword [eax + TMCTparameter.pIt3Dext - $78]  //+68
-    lea  edx, [eax + $78] //TMCTparameter.Ystart
-    fld  qword [eax + TMCTparameter.Vgrads - $78]
-    fmul st, st(1)
-    fld  qword [eax + TMCTparameter.Vgrads - $78 + 24]
-    fmul st, st(3)
-    faddp
-    fadd qword [edx + TMCTparameter.Ystart - $78 - $78]
-    fstp qword [ecx + TIteration3Dext.C1]
-    fld  qword [eax + TMCTparameter.Vgrads - $78 + 8]
-    fmul st, st(1)
-    fld  qword [eax + TMCTparameter.Vgrads - $78 + 32]
-    fmul st, st(3)
-    faddp
-    fadd qword [edx + TMCTparameter.Ystart - $70 - $78]
-    fstp qword [ecx + TIteration3Dext.C2]           //xx,yy
-    fmul qword [eax + TMCTparameter.Vgrads - $78 + 16]
-    fxch
-    fmul qword [eax + TMCTparameter.Vgrads - $78 + 40]
-    faddp
-    fadd qword [edx + TMCTparameter.Ystart - $68 - $78]
-    fstp qword [ecx + TIteration3Dext.C3]
-    pop  edx
-    pop  ecx
+      if MCTCameraOptic = 2 then
+      begin
+        pIt3Dext.C1 := Ystart[0];
+        pIt3Dext.C2 := Ystart[1];
+        pIt3Dext.C3 := Ystart[2];
+      end
+      else
+      begin
+        pIt3Dext.C1 := Ystart[0] + Vgrads[0,0] * ix + Vgrads[1,0] * iy;
+        pIt3Dext.C2 := Ystart[1] + Vgrads[0,1] * ix + Vgrads[1,1] * iy;
+        pIt3Dext.C3 := Ystart[2] + Vgrads[0,2] * ix + Vgrads[1,2] * iy;
+      end;
+    end;
 end;
 
 procedure CalculateVgradsFOVCommon(MCTparas: PMCTparameter; ix: Integer);
@@ -1205,60 +1060,13 @@ end;
 
                                    //eax               edx
 procedure RMCalculateVgradsFOV(pMCTparas: PMCTparameter; ix: Integer);
-{begin
-    with MCTparas do
-    begin
-      CAFX := (FOVXoff - ix) * FOVXmul;
-      if bMCTPlanarOptic = 1 then   //iMCTCamOption: Integer = 0:def 1:rect 2:spherepano
-      begin
-        VgradsFOV[0] := -CAFX;
-        VgradsFOV[1] := CAFY;
-        VgradsFOV[2] := mctPlOpticZ;
-        NormaliseVectorVar(VgradsFOV);
-      end
-      else if bMCTPlanarOptic = 2 then
-        BuildViewVectorDSphereFOV(CAFY, CAFX, @VgradsFOV)
-      else BuildViewVectorDFOV(CAFY, CAFX, @VgradsFOV);
-      RotateVectorReverse(@VgradsFOV, @VGrads);
-    end; }
-asm
-    push ebx
-    push esi
-    push edx  //to store ix in [esp] and fiload  (esp := esp-4)
-    lea  ebx, [eax + $1a0]
-    fild dword [esp]  //ix
-    fsubr dword [ebx + TMCTparameter.FOVXoff - $1a0]
-    fmul dword [ebx + TMCTparameter.FOVXmul - $1a0]
-    fst  qword [ebx + TMCTparameter.CAFX - $1a0]         // $1a0
-    cmp  dword [ebx + TMCTparameter.MCTCameraOptic - $1a0], 1  // $1fc
-    je   @@3
-    fstp st
-    lea  ecx, [ebx + TMCTparameter.mVgradsFOV - $1a0]
-    lea  edx, [ebx + TMCTparameter.CAFX - $1a0]         // $1a0
-    lea  eax, [ebx + TMCTparameter.CAFY - $1a0]         // $1a8
-    cmp  dword [ebx + TMCTparameter.MCTCameraOptic - $1a0], 0  // $1fc
-    je   @@1
-    call BuildViewVectorDSphereFOV
-    jmp @@2
-@@3:
-    fchs
-    fstp qword [ebx + TMCTparameter.mVgradsFOV - $1a0]
-    fld  qword [ebx + TMCTparameter.CAFY - $1a0]         // $1a8
-    fstp qword [ebx + TMCTparameter.mVgradsFOV - $1a0 + 8]
-    fld  dword [ebx + TMCTparameter.mctPlOpticZ - $1a0]  // $204
-    fstp qword [ebx + TMCTparameter.mVgradsFOV - $1a0 + 16]
-    lea  eax, [ebx + TMCTparameter.mVgradsFOV - $1a0]
-    call NormaliseVectorVar
-    jmp  @@2
-@@1:
-    call BuildViewVectorDFOV
-@@2:
-    lea  edx, [ebx + TMCTparameter.VGrads - $1a0]       // $80
-    lea  eax, [ebx + TMCTparameter.mVgradsFOV - $1a0]
-    call RotateVectorReverse
-    pop  edx    //to Inc(esp, 4)
-    pop  esi
-    pop  ebx
+begin
+    case pMCTparas.MCTCameraOptic of
+      1: CalculateVgradsFOVRect(pMCTparas, ix);
+      2: CalculateVgradsFOVPanorama(pMCTparas, ix);
+    else
+      CalculateVgradsFOVCommon(pMCTparas, ix);
+    end;
 end;
 
 procedure RMdoColorOnIt(pMCTparas: PMCTparameter);
@@ -1279,7 +1087,7 @@ begin
 end;
                          //eax
 procedure RMdoColor(pMCTparas: PMCTparameter);
-{var s, s2: Single;
+var s, s2: Single;
     dv: TVec3D;
 begin
     with pMCTparas.pIt3Dext^ do
@@ -1298,103 +1106,7 @@ begin
         else s := OTrap * 4096;
       end;
       MinMaxClip15bit(s, pMCTparas.mPsiLight.OTrap);
-    end;   }
-const
-    cd5200: Single = 5200;
-    cd4096: Single = 4096;
-    cd5215: Single = 5215;
-asm
-    push  ebx
-    push  edi
-    push  edx //just to get dword [esp]
-    mov   edi, [eax + TMCTparameter.mPsiLight]
-    mov   ebx, [eax + TMCTparameter.pIt3Dext]
-    movzx edx, byte [eax + TMCTparameter.ColorOption]  //coloroption
-    cmp   edx, 6
-    jnb   @@COelse
-    jmp   dword [edx * 4 + @@jmptable]
-@@jmptable:
-dd  @@COelse, @@CO1, @@CO2, @@CO3, @@CO4, @@CO5
-@@CO1:
-    fld   qword [ebx + 8]     //Rold
-    fld1
-    faddp
-    fdivr qword [ebx + $70] //Rout
-    fldln2
-    fxch
-    fyl2x
-    fmul  dword [eax + TMCTparameter.mctColorMul] //mctColorMul
-    jmp   @@up
-    nop
-@@CO2:
-    fld   qword [ebx+$20]
-    fsub  qword [ebx+$40]
-    jmp @1
-@@CO3:
-    fld   qword [ebx+$28]
-    fsub  qword [ebx+$48]
-@1: fld   qword [ebx+$18]
-    fsub  qword [ebx+$38]
-@2: fpatan
-    fldpi
-    faddp
-    fmul  cd5200
-    jmp   @@up
-@@CO4:
-    fld   qword [ebx+$28]
-    fsub  qword [ebx+$48]
-    fld   qword [ebx+$20]
-    fsub  qword [ebx+$40]
-    jmp   @2
-@@CO5:
-    fld   qword [ebx+$20]
-    fld   st
-    fmul  st, st          //yy,y
-    fld   qword [ebx+$18]  //x,yy,y
-    fld   st
-    fmul  st, st          //xx,x,yy,y
-    fxch  st(3)           //y,x,yy,xx
-    fpatan
-    fldpi
-    faddp
-    fmul  cd5215          //s,yy,xx
-    fxch  st(2)           //xx,yy,s
-    faddp
-    fadd  d1em100
-    fld   qword [ebx+$28] //z,yy+xx,s      norm vec[2] for arcsin
-    fld   st
-    fmul  st, st        //zz,z,yy+xx,s
-    faddp st(2), st     //z,rr,s
-    fxch                //rr,z,s
-    fsqrt           //r,z,s
-    fdivp           //z/r,s
-@@s2:
-    fld1                //arcsin(x) = arctan2(x, sqrt(1-x*x))
-    fld   st(1)
-    fmul  st(0), st(0)
-    fsubp
-    fsqrt
-    fpatan
-    fadd  st, st
-    fldpi
-    faddp
-    fmul  cd5215
-    fstp  dword [esp]
-    lea   edx, [edi + TsiLight5.SIgradient]
-    mov   eax, esp
-    call  MinMaxClip15bit
-    jmp   @@up
-@@COelse:
-    fld   qword [ebx + TIteration3Dext.OTrap]
-    fmul  cd4096
-@@up:
-    fstp  dword [esp]
-    lea   edx, [edi + TsiLight5.Otrap]
-    mov   eax, esp
-    call  MinMaxClip15bit
-    pop   edx
-    pop   edi
-    pop   ebx
+    end;
 end;
 
 {procedure RMdoBinSearch(var dTmp, RLastStepWidth, mZZ: Double; RMrec: TPRaymarchRec);
@@ -1502,7 +1214,7 @@ begin
 end;
 
 procedure RMcalcNanglesForCut(pMCTparas: PMCTparameter; CutPlane: Integer);//; PSL: TPsiLight5);
-{var NN: Double;
+var NN: Double;
     N: TVec3D;
     itmp: Integer;
 begin
@@ -1525,87 +1237,7 @@ begin
         mPsiLight.NormalY := 0;
         mPsiLight.NormalZ := -32767;
       end;
-    end;       }
-const CS8388352: Single = 8388352;
-asm
-    push ebx
-    push esi
-    push edi
-    add esp, -24
-    mov edi, [eax+TMCTparameter.mPsiLight] //PSL
-    mov esi, edx   //cutplane
-    lea ebx, [eax + 128]   //MCTparas
-    test esi, esi  //if cutplane>0
-    jle @@1
-    fld1
-    fld qword [ebx+TMCTparameter.mZZ-128]    //+104 mZZ^,1  NN := 8388352 - ZcMul * (Sqrt(mZZ * Zcorr + 1) - 1);
-    fmul qword [ebx+TMCTparameter.Zcorr-128] //$274
-    fadd st, st(1)
-    fsqrt
-    fsubrp
-    fmul qword [ebx+TMCTparameter.ZcMul-128] //$26c
-    fsubr CS8388352          //NN
-    
-  {  ftst                     // if NN < 0 then iTmp := 0 else itmp := Round(NN);
-    fnstsw ax
-    shr ah, 1
-    jnc @@2
-    xor eax, eax
-    fstp st
-    jmp @@3
-@@2:
-    fistp dword [esp]
-    mov eax, [esp]
-    shl eax, 8               // PCardinal(@PSL.RoughZposFine)^ := iTmp shl 8;
-@@3:
-    mov [edi+6], eax }
-
-    fistp dword [esp]
-    mov eax, [esp]
-    test eax, eax
-    jns @@3
-    xor eax, eax
-@@3:
-    shl eax, 8               // PCardinal(@PSL.RoughZposFine)^ := iTmp shl 8;
-    mov [edi+6], eax
-
-    dec esi                  //VGrads: +128
-    fld qword [ebx+esi*8+TMCTparameter.VGrads+$30-128] // if Abs(Vgrads[2, CutPlane]) < 1e-40
-    fabs
-    fcomp d1em40
-    fnstsw ax
-    shr ah, 1
-    jnc  @@4
-    fld  dm1e40             // NN := -1e40
-    jmp @@5
-@@4:
-    fld1                    // NN := -1 / Vgrads[2, CutPlane];
-    fchs
-    fdiv qword [ebx+esi*8+TMCTparameter.VGrads+$30-128]
-@@5:
-    fld qword [ebx+esi*8+TMCTparameter.VGrads-128]     // N[0] := Vgrads[0, CutPlane] * NN;
-    fmul st, st(1)
-    fstp qword [esp]
-    fld qword [ebx+esi*8+TMCTparameter.VGrads+$18-128] // N[1] := Vgrads[1, CutPlane] * NN;
-    fmulp
-    fstp qword [esp+8]
-    fld1
-    fchs                           // N[2] := -1;
-    fstp qword [esp+16]
-    mov edx, esp                   // MakeWNormalsFromDVec(TPLNormals(PSL), @N);
-    mov eax, edi
-    call MakeWNormalsFromDVec
-    jmp @@6
-@@1:
-    xor eax, eax
-    mov [edi+6], $7fff0000
-    mov dword [edi], eax
-    mov word [edi+4], $8001
-@@6:
-    add esp, 24
-    pop edi
-    pop esi
-    pop ebx   //}
+    end;
 end;
                                      //eax             edx      ecx          ebp+8
 procedure RMdoSecantSearch(pMCTparas: PMCTparameter; var DE, RLastStepWidth, RLastDE: Double);
@@ -1641,37 +1273,7 @@ begin
 end;
                                    //eax             edx      ecx          ebp+8
 procedure RMdoBinSearch(pMCTparas: PMCTparameter; var DE, RLastStepWidth{, RLastDE}: Double);
-{var RSFmul, LastDE: Double;
-    itmp: Integer;
-begin
-    with pMCTparas^ do
-    begin             //Secant
-      itmp := iDEAddSteps shr 1;
-      while Abs(DE - msDEstop) > 0.001 do
-      begin
-        RLastDE := NotZero(RLastDE - DE);
-        RSFmul := RLastStepWidth * (DE - msDEstop) / RLastDE;
-        if DE < msDEstop then
-        begin
-          if (RSFmul >= 0) or (RSFmul < Abs(RLastStepWidth) * -0.94) then
-            RLastStepWidth := Abs(RLastStepWidth) * -0.5
-          else RLastStepWidth := RSFmul;
-        end else begin
-          if (RSFmul <= 0) or (RSFmul > Abs(RLastStepWidth) * 0.94) then
-            RLastStepWidth := Abs(RLastStepWidth) * s05
-          else RLastStepWidth := RSFmul;
-        end;
-        RLastDE := DE;
-        ZZ := ZZ + RLastStepWidth;
-        mAddVecWeight(@Iteration3Dext.C1, @VgradsFOVit, RLastStepWidth);
-        Dec(itmp);
-        if itmp <= 0 then Break;
-        msDEstop := DEstop * (1 + Abs(ZZ) * mctDEstopFactor);
-        if itmp > 0 then DE := CalcDE(@Iteration3Dext, @MCTparas);
-      end;
-    end;
-end;  }
-{var dT1: Double;
+var dT1: Double;
     itmp, itst: Integer;
 begin
     with pMCTparas^ do
@@ -1680,131 +1282,24 @@ begin
       if FormulaType = 0 then iMaxIt := pIt3Dext.ItResultI;  //for dIFS  ..in inside rendering wrong result in DEcomb on 2nd alt. formula
       itmp := iDEAddSteps;
       dT1 := RLastStepWidth * -0.5;
-      while Abs(dTmp - msDEstop) > 0.001 do
+      while Abs(DE - msDEstop) > 0.001 do
       begin
         mZZ := mZZ + dT1;
         mAddVecWeight(@pIt3Dext.C1, @mVgradsFOV, dT1);
         msDEstop := DEstop * (1 + mZZ * mctDEstopFactor);
         Dec(itmp);
         if itmp <= 0 then Break;
-        dTmp := CalcDE(pIt3Dext, pMCTparas);
+        DE := CalcDE(pIt3Dext, pMCTparas);
         if pIt3Dext.ItResultI >= MaxItsResult then
           dT1 := -Abs(dT1) else
         begin
-          if dTmp < msDEstop then dT1 := Abs(dT1) * -0.55
-                             else dT1 := Abs(dT1) * 0.55;
+          if DE < msDEstop then dT1 := Abs(dT1) * -0.55
+                           else dT1 := Abs(dT1) * 0.55;
         end;
       end;
       iMaxIt := itst;
     end;
-end; }
-asm
-  push ebx
-  push esi
-  push edi
-  push ebp
-  add  esp, -8
-  mov  edi, edx  //@dTmp
-  lea  esi, [eax+$38] //@MCTParas (was:qTMandCalcThread)
-  mov  ebx, [esi+TMCTparameter.pIt3Dext-$38]
-{  mov  eax, [esi+TMCTparameter.iMaxit-$38]
-  mov  [esp+8], eax
-  mov  eax, [esi+TMCTparameter.iMaxitF2-$38]
-  mov  [esp+12], eax
-  mov  eax, [ebx+TIteration3Dext.ItResultI]     //+$a8
-  cmp  dword [ebx+TIteration3Dext.DEoption], 20
-  jne  @@0
-//  cmp  dword [esi+TMCTparameter.FormulaType-$38],0  //+$78
-//  jnz  @@1
-  mov  [esi+TMCTparameter.iMaxit-$38], eax
-  mov  [ebx+TIteration3Dext.maxIt], eax
-@@0:
-  cmp  dword [esi+TMCTparameter.DEoption2-$38], 20
-  jne  @@1
-  mov  [esi+TMCTparameter.iMaxitF2-$38], eax
-@@1:  }
-  mov  ebp, [esi+TMCTparameter.iDEAddSteps-$38] //+$40
-  fld  qword [ecx]  // RLastStepWidth
-  fmul sm05
-  jmp  @@2
-@@4:
-  fld  qword [esi+TMCTparameter.mZZ-$38] //+$68
-  fadd qword [esp]
-  fstp qword [esi+TMCTparameter.mZZ-$38] //+$68
- { push dword [esp+4]
-  push dword [esp+4]
-  lea  edx, esi+TMCTparameter.mVgradsFOV-$38
-  lea  eax, ebx+TIteration3Dext.C1       //+$68
-  call mAddVecWeight  }
-    fld  qword [esi+TMCTparameter.mVgradsFOV-$38]
-    fld  qword [esi+TMCTparameter.mVgradsFOV-$38 + 8]
-    fld  qword [esi+TMCTparameter.mVgradsFOV-$38 + 16]
-    fld  qword [esp]
-    fmul st(3), st
-    fmul st(2), st
-    fmulp
-    fadd qword [ebx+TIteration3Dext.C1 + 16]
-    fstp qword [ebx+TIteration3Dext.C1 + 16]
-    fadd qword [ebx+TIteration3Dext.C1 + 8]
-    fstp qword [ebx+TIteration3Dext.C1 + 8]
-    fadd qword [ebx+TIteration3Dext.C1]
-    fstp qword [ebx+TIteration3Dext.C1]
-
-  fld  qword [esi+TMCTparameter.mZZ-$38]     //+$68
-  fmul dword [esi+TMCTparameter.mctDEstopFactor-$38] //+$54
-  fld1
-  faddp
-  fmul dword [esi+TMCTparameter.DEstop-$38]    //+$60
-  fstp dword [esi+TMCTparameter.msDEstop-$38]  //+$38  msDEstop := DEstop * (1 + mZZ * mctDEstopFactor);
-  dec  ebp
-  test ebp, ebp
-  jle  @@3
-  lea  edx, [esi-$38]
-  mov  eax, ebx
-  call [esi+TMCTparameter.CalcDE-$38]
-  fstp qword [edi]  //dTmp
- { mov  eax, [ebx+TIteration3Dext.ItResultI]
-  cmp  eax, [esi+TMCTparameter.MaxItsResult-$38]
-  jl   @@5
-  fld  qword [esp]
-  fabs
-  fchs               // dT1 := -Abs(dT1)
-  jmp  @@2
-@@5:     }
-  fld  qword [edi]
-  fcomp dword [esi+TMCTparameter.msDEstop-$38]  //+$38
-  fnstsw ax
-  fld  qword [esp]
-  fabs
-  fmul s055
-  shr  ah, 1
-  jnc  @@8
-  fchs
-@@8:
-//  dec  ebp //
-@@2:
-  fstp qword [esp]
-//  test ebp, ebp  //
- // jle  @@3 //
-  fld  qword [edi]
-  fsub dword [esi+TMCTparameter.msDEstop-$38]  //+$38
-  fabs
-  fcomp s0001
-  fnstsw ax
-  shr  ah, 1
-  jnc  @@4
-@@3:
-{  mov  eax, [esp+8]
-  mov  [esi+TMCTparameter.iMaxit-$38], eax
-  mov  [ebx+TIteration3Dext.maxIt], eax
-  mov  eax, [esp + 12]
-  mov  [esi + TMCTparameter.iMaxitF2-$38], eax }
-  add  esp, 8
-  pop  ebp
-  pop  edi
-  pop  esi
-  pop  ebx
-end;         //}
+end;
 
 {  TRaymarchRec = record
     PMCTparas: PMCTparameter;
@@ -2775,53 +2270,20 @@ end; }
 
                         //   eax                 edx                 ebp+8
 procedure CalcZposAndRough(siLight: TPsiLight5; mct: PMCTparameter; const ZZ: Double);
-{var  itmp: Integer;
+var itmp: Integer;
+    zzVal: Double;
 begin
     with mct^ do
     begin
-      itmp := Round(8388352 - ZcMul * (Sqrt(ZZ * Zcorr + 1) - 1));
+      zzVal := ZZ;
+      if zzVal < 0 then zzVal := 0; // negative ZZ clip
+      itmp := Round(8388352 - ZcMul * (Sqrt(zzVal * Zcorr + 1) - 1));
       if itmp < 0 then itmp := 0 else
       if itmp > 8388352 then itmp := 8388352;
-      PCardinal(@siLight.RoughZposFine)^ := iTmp shl 8;
+      PCardinal(@siLight.RoughZposFine)^ := itmp shl 8;
       if iSmNormals > 0 then
         siLight.RoughZposFine := siLight.RoughZposFine or Round(sRoughness * 255);
-    end; }
-asm
-    push  ebx
-    sub   esp, 4
-    fld1
-    test  byte [ebp + 15], 128  //negative zz clip
-    jns   @1
-    fldz
-    jmp   @2
-@1: fld   qword [ebp + 8]
-@2: fmul  qword [edx + TMCTparameter.Zcorr]
-    fadd  st(0), st(1)
-    fsqrt                                      //at fsqrt?   ZZ * Zcorr > 1??    zz=-642!!
-    fsubrp                                     //invalid fp operation in critical ipol hybrid
-    fmul  qword [edx + TMCTparameter.ZcMul]
-    fistp dword [esp]
-    mov   ebx, 8388352
-    sub   ebx, dword [esp]
-    test  ebx, ebx
-    jnl   @up1
-    xor   ebx, ebx
-@up1:
-    cmp   ebx, 8388352
-    jle   @up2
-    mov   ebx, 8388352
-@up2:
-    shl   ebx, 8
-    cmp   byte [edx + TMCTparameter.iSmNormals], 0
-    jle   @up3
-    fld   dword [edx + TMCTparameter.sRoughness]     
-    fmul  s255
-    fistp dword [esp]
-    or    ebx, [esp]
-@up3:
-    mov   [eax + 6], ebx
-    add   esp, 4
-    pop   ebx
+    end;
 end;
 
 procedure DelayCalcPart(ThreadCount: Integer; PCTS: TPCalcThreadStats);

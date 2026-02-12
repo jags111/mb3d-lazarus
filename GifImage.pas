@@ -1810,9 +1810,8 @@ var
 // 2008.10.19 <-
 
   function ReturnAddr: Pointer;
-  // From classes.pas
-  asm
-    MOV		EAX,[EBP+4] // sysutils.pas says [EBP-4], but this works !
+  begin
+    Result := get_caller_addr(get_frame);
   end;
 
 begin
@@ -1837,9 +1836,8 @@ end;
 *)
 procedure Error(msg: string);
   function ReturnAddr: Pointer;
-  // From classes.pas
-  asm
-    MOV		EAX,[EBP+4] // sysutils.pas says [EBP-4] !
+  begin
+    Result := get_caller_addr(get_frame);
   end;
 begin
   raise GIFException.Create(msg) at ReturnAddr;
@@ -2541,25 +2539,24 @@ end;
 { CompareMem performs a binary compare of Length bytes of memory referenced
   by P1 to that of P2.  CompareMem returns True if the memory referenced by
   P1 is identical to that of P2. }
-function CompareMem(P1, P2: Pointer; Length: Integer): Boolean; assembler;
-asm
-        PUSH    ESI
-        PUSH    EDI
-        MOV     ESI,P1
-        MOV     EDI,P2
-        MOV     EDX,ECX
-        XOR     EAX,EAX
-        AND     EDX,3
-        SHR     ECX,1
-        SHR     ECX,1
-        REPE    CMPSD
-        JNE     @@2
-        MOV     ECX,EDX
-        REPE    CMPSB
-        JNE     @@2
-@@1:    INC     EAX
-@@2:    POP     EDI
-        POP     ESI
+function CompareMem(P1, P2: Pointer; Length: Integer): Boolean;
+var
+  i: Integer;
+  pb1, pb2: PByte;
+begin
+  pb1 := PByte(P1);
+  pb2 := PByte(P2);
+  Result := True;
+  for i := 0 to Length - 1 do
+  begin
+    if pb1^ <> pb2^ then
+    begin
+      Result := False;
+      Exit;
+    end;
+    Inc(pb1);
+    Inc(pb2);
+  end;
 end;
 
 // Dummy ASSERT procedure since ASSERT does not exist in Delphi 2.x
@@ -2772,38 +2769,19 @@ var
   // There is a bug in the ByteSwapColors from Delphi 3.0!
   procedure ByteSwapColors(var Colors; Count: Integer);
   var   // convert RGB to BGR and vice-versa.  TRGBQuad <-> TPaletteEntry
-    SysInfo: TSystemInfo;
+    I: Integer;
+    C: PRGBQuad;
+    Temp: Byte;
   begin
-    GetSystemInfo(SysInfo);
-    asm
-          MOV   EDX, Colors
-          MOV   ECX, Count
-          DEC   ECX
-          JS    @@END
-          LEA   EAX, SysInfo
-          CMP   [EAX].TSystemInfo.wProcessorLevel, 3
-          JE    @@386
-    @@1:  MOV   EAX, [EDX+ECX*4]
-          BSWAP EAX
-          SHR   EAX,8
-          MOV   [EDX+ECX*4],EAX
-          DEC   ECX
-          JNS   @@1
-          JMP   @@END
-    @@386:
-          PUSH  EBX
-    @@2:  XOR   EBX,EBX
-          MOV   EAX, [EDX+ECX*4]
-          MOV   BH, AL
-          MOV   BL, AH
-          SHR   EAX,16
-          SHL   EBX,8
-          MOV   BL, AL
-          MOV   [EDX+ECX*4],EBX
-          DEC   ECX
-          JNS   @@2
-          POP   EBX
-      @@END:
+    if Count <= 0 then
+      Exit;
+    C := @Colors;
+    for I := 0 to Count - 1 do
+    begin
+      Temp := C^.rgbRed;
+      C^.rgbRed := C^.rgbBlue;
+      C^.rgbBlue := Temp;
+      Inc(C);
     end;
   end;
 {$ENDIF}
@@ -3582,14 +3560,14 @@ begin
   // Move on to next column
   if (Direction = 1) then
   begin
-    inc(longInt(ErrorR), sizeof(TErrorTerm));
-    inc(longInt(ErrorG), sizeof(TErrorTerm));
-    inc(longInt(ErrorB), sizeof(TErrorTerm));
+    ErrorR := PErrors(PByte(ErrorR) + SizeOf(TErrorTerm));
+    ErrorG := PErrors(PByte(ErrorG) + SizeOf(TErrorTerm));
+    ErrorB := PErrors(PByte(ErrorB) + SizeOf(TErrorTerm));
   end else
   begin
-    dec(longInt(ErrorR), sizeof(TErrorTerm));
-    dec(longInt(ErrorG), sizeof(TErrorTerm));
-    dec(longInt(ErrorB), sizeof(TErrorTerm));
+    ErrorR := PErrors(PByte(ErrorR) - SizeOf(TErrorTerm));
+    ErrorG := PErrors(PByte(ErrorG) - SizeOf(TErrorTerm));
+    ErrorB := PErrors(PByte(ErrorB) - SizeOf(TErrorTerm));
   end;
 end;
 {$IFDEF R_PLUS}
@@ -3736,26 +3714,26 @@ begin
   // Move on to next column
   if (Direction = 1) then
   begin
-    inc(longInt(ErrorR0), sizeof(TErrorTerm));
-    inc(longInt(ErrorG0), sizeof(TErrorTerm));
-    inc(longInt(ErrorB0), sizeof(TErrorTerm));
-    inc(longInt(ErrorR1), sizeof(TErrorTerm));
-    inc(longInt(ErrorG1), sizeof(TErrorTerm));
-    inc(longInt(ErrorB1), sizeof(TErrorTerm));
-    inc(longInt(ErrorR2), sizeof(TErrorTerm));
-    inc(longInt(ErrorG2), sizeof(TErrorTerm));
-    inc(longInt(ErrorB2), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) + SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) + SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) + SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) + SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) + SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) + SizeOf(TErrorTerm));
+    ErrorR2 := PErrors(PByte(ErrorR2) + SizeOf(TErrorTerm));
+    ErrorG2 := PErrors(PByte(ErrorG2) + SizeOf(TErrorTerm));
+    ErrorB2 := PErrors(PByte(ErrorB2) + SizeOf(TErrorTerm));
   end else
   begin
-    dec(longInt(ErrorR0), sizeof(TErrorTerm));
-    dec(longInt(ErrorG0), sizeof(TErrorTerm));
-    dec(longInt(ErrorB0), sizeof(TErrorTerm));
-    dec(longInt(ErrorR1), sizeof(TErrorTerm));
-    dec(longInt(ErrorG1), sizeof(TErrorTerm));
-    dec(longInt(ErrorB1), sizeof(TErrorTerm));
-    dec(longInt(ErrorR2), sizeof(TErrorTerm));
-    dec(longInt(ErrorG2), sizeof(TErrorTerm));
-    dec(longInt(ErrorB2), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) - SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) - SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) - SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) - SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) - SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) - SizeOf(TErrorTerm));
+    ErrorR2 := PErrors(PByte(ErrorR2) - SizeOf(TErrorTerm));
+    ErrorG2 := PErrors(PByte(ErrorG2) - SizeOf(TErrorTerm));
+    ErrorB2 := PErrors(PByte(ErrorB2) - SizeOf(TErrorTerm));
   end;
 end;
 {$IFDEF R_PLUS}
@@ -4104,32 +4082,32 @@ begin
   // Move on to next column
   if (Direction = 1) then
   begin
-    inc(longInt(ErrorR0), sizeof(TErrorTerm));
-    inc(longInt(ErrorG0), sizeof(TErrorTerm));
-    inc(longInt(ErrorB0), sizeof(TErrorTerm));
-    inc(longInt(ErrorR1), sizeof(TErrorTerm));
-    inc(longInt(ErrorG1), sizeof(TErrorTerm));
-    inc(longInt(ErrorB1), sizeof(TErrorTerm));
-    inc(longInt(ErrorR2), sizeof(TErrorTerm));
-    inc(longInt(ErrorG2), sizeof(TErrorTerm));
-    inc(longInt(ErrorB2), sizeof(TErrorTerm));
-    inc(longInt(ErrorR3), sizeof(TErrorTerm));
-    inc(longInt(ErrorG3), sizeof(TErrorTerm));
-    inc(longInt(ErrorB3), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) + SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) + SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) + SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) + SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) + SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) + SizeOf(TErrorTerm));
+    ErrorR2 := PErrors(PByte(ErrorR2) + SizeOf(TErrorTerm));
+    ErrorG2 := PErrors(PByte(ErrorG2) + SizeOf(TErrorTerm));
+    ErrorB2 := PErrors(PByte(ErrorB2) + SizeOf(TErrorTerm));
+    ErrorR3 := PErrors(PByte(ErrorR3) + SizeOf(TErrorTerm));
+    ErrorG3 := PErrors(PByte(ErrorG3) + SizeOf(TErrorTerm));
+    ErrorB3 := PErrors(PByte(ErrorB3) + SizeOf(TErrorTerm));
   end else
   begin
-    dec(longInt(ErrorR0), sizeof(TErrorTerm));
-    dec(longInt(ErrorG0), sizeof(TErrorTerm));
-    dec(longInt(ErrorB0), sizeof(TErrorTerm));
-    dec(longInt(ErrorR1), sizeof(TErrorTerm));
-    dec(longInt(ErrorG1), sizeof(TErrorTerm));
-    dec(longInt(ErrorB1), sizeof(TErrorTerm));
-    dec(longInt(ErrorR2), sizeof(TErrorTerm));
-    dec(longInt(ErrorG2), sizeof(TErrorTerm));
-    dec(longInt(ErrorB2), sizeof(TErrorTerm));
-    dec(longInt(ErrorR3), sizeof(TErrorTerm));
-    dec(longInt(ErrorG3), sizeof(TErrorTerm));
-    dec(longInt(ErrorB3), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) - SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) - SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) - SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) - SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) - SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) - SizeOf(TErrorTerm));
+    ErrorR2 := PErrors(PByte(ErrorR2) - SizeOf(TErrorTerm));
+    ErrorG2 := PErrors(PByte(ErrorG2) - SizeOf(TErrorTerm));
+    ErrorB2 := PErrors(PByte(ErrorB2) - SizeOf(TErrorTerm));
+    ErrorR3 := PErrors(PByte(ErrorR3) - SizeOf(TErrorTerm));
+    ErrorG3 := PErrors(PByte(ErrorG3) - SizeOf(TErrorTerm));
+    ErrorB3 := PErrors(PByte(ErrorB3) - SizeOf(TErrorTerm));
   end;
 end;
 {$IFDEF R_PLUS}
@@ -4315,20 +4293,20 @@ begin
   // Move on to next column
   if (Direction = 1) then
   begin
-    inc(longInt(ErrorR0), sizeof(TErrorTerm));
-    inc(longInt(ErrorG0), sizeof(TErrorTerm));
-    inc(longInt(ErrorB0), sizeof(TErrorTerm));
-    inc(longInt(ErrorR1), sizeof(TErrorTerm));
-    inc(longInt(ErrorG1), sizeof(TErrorTerm));
-    inc(longInt(ErrorB1), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) + SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) + SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) + SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) + SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) + SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) + SizeOf(TErrorTerm));
   end else
   begin
-    dec(longInt(ErrorR0), sizeof(TErrorTerm));
-    dec(longInt(ErrorG0), sizeof(TErrorTerm));
-    dec(longInt(ErrorB0), sizeof(TErrorTerm));
-    dec(longInt(ErrorR1), sizeof(TErrorTerm));
-    dec(longInt(ErrorG1), sizeof(TErrorTerm));
-    dec(longInt(ErrorB1), sizeof(TErrorTerm));
+    ErrorR0 := PErrors(PByte(ErrorR0) - SizeOf(TErrorTerm));
+    ErrorG0 := PErrors(PByte(ErrorG0) - SizeOf(TErrorTerm));
+    ErrorB0 := PErrors(PByte(ErrorB0) - SizeOf(TErrorTerm));
+    ErrorR1 := PErrors(PByte(ErrorR1) - SizeOf(TErrorTerm));
+    ErrorG1 := PErrors(PByte(ErrorG1) - SizeOf(TErrorTerm));
+    ErrorB1 := PErrors(PByte(ErrorB1) - SizeOf(TErrorTerm));
   end;
 end;
 {$IFDEF R_PLUS}
@@ -8510,7 +8488,7 @@ var
       t := ColorMap^[0].Red;
       ColorMap^[0].Red := ColorMap^[0].Blue;
       ColorMap^[0].Blue := t;
-      inc(integer(ColorMap), sizeof(TGIFColor));
+      ColorMap := PColorMap(PByte(ColorMap) + SizeOf(TGIFColor));
       dec(i);
     end;
   end;
@@ -11740,17 +11718,19 @@ var
   Prog			,
   MaxProg		: integer;
 
-  function Scan(Buf: PAnsiChar; Value: Byte; Count: integer): boolean; assembler;
-  asm
-    PUSH	EDI
-    MOV		EDI, Buf
-    MOV		ECX, Count
-    MOV		AL, Value
-    REPNE	SCASB
-    MOV		EAX, False
-    JNE		@@1
-    MOV		EAX, True
-@@1:POP		EDI
+  function Scan(Buf: PAnsiChar; Value: Byte; Count: integer): boolean;
+  var
+    i: Integer;
+  begin
+    Result := False;
+    for i := 0 to Count - 1 do
+    begin
+      if Byte(Buf[i]) = Value then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
   end;
 
 begin

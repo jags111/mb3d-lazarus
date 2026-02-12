@@ -156,7 +156,9 @@
       <Unit>
         <Filename Value="Mand.pas"/>
         <IsPartOfProject Value="True"/>
+        <ComponentName Value="Mand3DForm"/>
         <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
       </Unit>
       <Unit>
         <Filename Value="CustomFormulas.pas"/>
@@ -423,6 +425,10 @@
       <IncludeFiles Value="$(ProjOutDir)"/>
       <UnitOutputDirectory Value="lib\$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
+    <CodeGeneration>
+      <TargetCPU Value="i386"/>
+      <TargetOS Value="win32"/>
+    </CodeGeneration>
     <Linking>
       <Debugging>
         <DebugInfoType Value="dsDwarf3"/>
@@ -434,6 +440,7 @@
       </Options>
     </Linking>
     <Other>
+      <CustomOptions Value="-vw- -vh-"/>
       <Verbosity>
         <ShowHintsForUnusedUnitsInMainSrc Value="True"/>
         <ShowHintsForSenderNotUsed Value="True"/>

@@ -150,70 +150,7 @@ end;
 procedure isMemberQuat(PIteration3D: TPIteration3D);
 var X1, X2, X3, X4, Rold: Double;
 begin
-  if SupportSSE2 then   
-  asm
-    push esi
-    push edi
-    push ecx
-    mov  esi, PIteration3D
-    xor  ecx, ecx
-    mov  edi, [esi + 48]
-@u: movupd   xmm0, [esi]        // C1, C2   = X1, X2
-    movsd    xmm1, [esi + 16]   // C3, 0    = X3, X4
-    movapd   xmm2, xmm0
-    movapd   xmm3, xmm1
-    mulpd    xmm2, xmm0         // X1*X1, X2*X2
-    mulpd    xmm3, xmm1         // X3*X3, X4*X4
-    movapd   xmm4, xmm2
-    addpd    xmm4, xmm3         // X1*X1 + X3*X3, X2*X2 + X4*X4
-    pshufd   xmm5, xmm4, $4E    // X2*X2 + X4*X4, X1*X1 + X3*X3
-    addsd    xmm4, xmm5         // Rout
-@a: addsd    xmm3, xmm5         // X3*X3 + X2*X2 + X4*X4
-    movlpd   Rold, xmm4
-    pshufd   xmm7, xmm0, $4E    // X2, X1
-    subsd    xmm2, xmm3         // X1*X1 - X2*X2 - X3*X3 - X4*X4
-    movapd   xmm5, xmm0         // X1, X2
-    mulsd    xmm7, xmm0         // X2*X1
-    pshufd   xmm6, xmm1, $4E    // X4, X3
-    addsd    xmm2, [esi]
-    movapd   xmm3, xmm6         // X4, X3
-    movapd   xmm0, xmm2         // X1 = X1*X1 - X2*X2 - X3*X3 - X4*X4 + C1;
-    mulpd    xmm3, xmm5         // X4*X1, X3*X2
-    mulsd    xmm6, xmm1         // X4*X3
-    mulpd    xmm5, xmm1         // X1*X3, X2*X4
-    addsd    xmm7, xmm6         // X2*X1 + X4*X3
-    pshufd   xmm1, xmm5, $4E    // X2*X4, X1*X3
-    addsd    xmm7, xmm7         // 2 * (X2*X1 + X4*X3)
-    addsd    xmm7, [esi + 8]    // X2 = 2 * (X2*X1 + X3*X4) + C2
-    subsd    xmm5, xmm1         // X2*X4*O1 + X1*X3   sub
-    shufpd   xmm0, xmm7, 0      // X1, X2
-    addsd    xmm5, xmm5         // 2 * (X2*X4*O1 + X1*X3)
-    pshufd   xmm6, xmm3, $4E    // X3*X2, X4*X1
-    addsd    xmm5, [esi + 16]   // X3 = 2 * (X2*X4*O1 + X1*X3) + C3
-    addsd    xmm6, xmm3         // X3*X2 + X4*X1
-    movsd    xmm1, xmm5
-    addsd    xmm6, xmm6         // X4 = 2 * (X4*X1 + X3*X2)
-    shufpd   xmm1, xmm6, 0      // X3, X4
-    movapd   xmm2, xmm0
-    movapd   xmm3, xmm1
-    mulpd    xmm2, xmm0         // X1*X1, X2*X2
-    mulpd    xmm3, xmm1         // X3*X3, X4*X4
-    movapd   xmm4, xmm2
-    addpd    xmm4, xmm3         // X1*X1 + X3*X3, X2*X2 + X4*X4
-    pshufd   xmm5, xmm4, $4E    //
-    addsd    xmm4, xmm5         // Rout
-    inc  ecx
-    cmp  ecx, [esi + 68]
-    jge  @c
-    ucomisd  xmm4, [edi + 160]  //>8?
-    jb   @a
-@c: movlpd   [esi + 56], xmm4   // Rout = double
-    mov  [esi + 64], ecx        // ItResultI
-    pop  ecx
-    pop  edi
-    pop  esi
-  end
-  else with PIteration3D^ do
+  with PIteration3D^ do
   begin
     X1 := C1;
     X2 := C2;
@@ -529,16 +466,15 @@ begin
 end;
 
 procedure UpdateScaledImage(StartYh, EndYh: Integer);
-var a, x, y, y2, wid, w2, itmp: Integer;
-    PBh, PB1: PByte;
+var a, x, y, wid, w2, scale, b, sx, sy, sumB, sumG, sumR, blockStride: Integer;
+    PBh, PB1, srcRow, srcPix, dest: PByte;
     PC1, PC2: PCardinal;
-    b: Byte;
-    Buf: array of Cardinal;
     TileSize: TPoint;
     TargetW, TargetH: Integer;
 begin
     if (ImageScale < 1) or (ImageScale > 10) then Exit;
-    b := Sqr(ImageScale);
+    scale := ImageScale;
+    b := scale * scale;
     a := b div 2;
     if Mand3DForm.MHeader.TilingOptions <> 0 then
     begin
@@ -569,61 +505,23 @@ begin
     if (wid < 1) or (Length(fullSizeImage) = 0) then Exit;
     if (Mand3DForm.MHeader.TilingOptions <> 0) and (Length(fullSizeImage) < GetTileSize(@Mand3DForm.MHeader).X * GetTileSize(@Mand3DForm.MHeader).Y) then Exit;
     if (Mand3DForm.MHeader.TilingOptions = 0) and (Length(fullSizeImage) < Mand3DForm.MHeader.Width * Mand3DForm.MHeader.Height) then Exit;
-    if ImageScale > 3 then SetLength(Buf, wid * ImageScale * 3);
-
     for y := StartYh to EndYh do
     begin
       PB1 := PByte(mFSIstart + mFSIoffset * y * ImageScale);
       PBh := PByte(I1BMPstartSL + I1BMPoffset * y);
       if ImageScale = 2 then
-      asm
-        push eax
-        push ebx
-        push ecx
-        push edx
-        push edi
-        push esi
-        mov  ecx, wid
-        mov  esi, PB1
-        mov  edi, PBh
-        mov  ebx, mFSIoffset
-   @ll: movzx eax, byte ptr [esi]
-        movzx edx, byte ptr [esi + 4]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx]    
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 4]
-        lea   eax, [eax + edx + 2]
-        shr   eax, 2
-        mov   [edi], al
-        movzx eax, byte ptr [esi + 1]
-        movzx edx, byte ptr [esi + 5]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 1]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 5]
-        lea   eax, [eax + edx + 2]
-        shr   eax, 2
-        mov   [edi + 1], al
-        movzx eax, byte ptr [esi + 2]
-        movzx edx, byte ptr [esi + 6]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 2]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 6]
-        lea   eax, [eax + edx + 2]
-        shr   eax, 2
-        mov   [edi + 2], al
-        add   esi, 8
-        add   edi, 4
-        dec   ecx
-        jnz   @ll
-        pop  esi
-        pop  edi
-        pop  edx
-        pop  ecx
-        pop  ebx
-        pop  eax
+      begin
+        for x := 0 to wid - 1 do
+        begin
+          srcRow := PB1 + x * 8;
+          dest := PBh + x * 4;
+          sumB := srcRow[0] + srcRow[4] + srcRow[mFSIoffset] + srcRow[mFSIoffset + 4];
+          sumG := srcRow[1] + srcRow[5] + srcRow[mFSIoffset + 1] + srcRow[mFSIoffset + 5];
+          sumR := srcRow[2] + srcRow[6] + srcRow[mFSIoffset + 2] + srcRow[mFSIoffset + 6];
+          dest[0] := Byte((sumB + 2) shr 2);
+          dest[1] := Byte((sumG + 2) shr 2);
+          dest[2] := Byte((sumR + 2) shr 2);
+        end;
       end
       else if ImageScale = 1 then
       begin
@@ -637,205 +535,54 @@ begin
         end;
       end
       else if ImageScale = 3 then
-      asm
-        push eax
-        push ebx
-        push ecx
-        push edx
-        push edi
-        push esi
-        mov  ecx, wid
-        mov  esi, PB1
-        mov  edi, PBh
-        mov  ebx, mFSIoffset
-   @ll: movzx eax, byte ptr [esi]
-        movzx edx, byte ptr [esi + 4]
-        add   eax, edx
-        movzx edx, byte ptr [esi + 8]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 4]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 8]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 4]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 8]
-        lea   eax, [eax + edx + 4]
-        div   b
-        mov   [edi], al                                        
-        movzx eax, byte ptr [esi + 1]
-        movzx edx, byte ptr [esi + 5]
-        add   eax, edx
-        movzx edx, byte ptr [esi + 9]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 1]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 5]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 9]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 1]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 5]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 9]
-        lea   eax, [eax + edx + 4]
-        div   b
-        mov   [edi + 1], al
-        movzx eax, byte ptr [esi + 2]
-        movzx edx, byte ptr [esi + 6]
-        add   eax, edx
-        movzx edx, byte ptr [esi + 10]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 2]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 6]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx + 10]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 2]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 6]
-        add   eax, edx
-        movzx edx, byte ptr [esi + ebx * 2 + 10]
-        lea   eax, [eax + edx + 4]
-        div   b
-        mov   [edi + 2], al
-        add   esi, 12
-        add   edi, 4
-        dec   ecx
-        jnz   @ll
-        pop  esi
-        pop  edi
-        pop  edx
-        pop  ecx
-        pop  ebx
-        pop  eax
+      begin
+        for x := 0 to wid - 1 do
+        begin
+          sumB := 0;
+          sumG := 0;
+          sumR := 0;
+          srcRow := PB1 + x * 12;
+          for sy := 0 to 2 do
+          begin
+            srcPix := srcRow + sy * mFSIoffset;
+            for sx := 0 to 2 do
+            begin
+              sumB := sumB + srcPix[0];
+              sumG := sumG + srcPix[1];
+              sumR := sumR + srcPix[2];
+              Inc(srcPix, 4);
+            end;
+          end;
+          dest := PBh + x * 4;
+          dest[0] := Byte((sumB + 4) div b);
+          dest[1] := Byte((sumG + 4) div b);
+          dest[2] := Byte((sumR + 4) div b);
+        end;
       end
       else   //ImageScale > 3
       begin
-        PC1 := @Buf[0];
-        asm    //sum rows to buf
-          push eax
-          push ebx
-          push ecx
-          push edx
-          push edi
-          push esi
-          mov   ebx, ImageScale
-          dec   ebx
-          mov   y2, ebx
-          mov   edi, PC1
-          lea   eax, [ebx * 4 - 1]
-          mov   itmp, eax
-   @@0:   mov   ecx, wid
-          mov   w2, ecx
-          mov   esi, PB1
-          mov   eax, mFSIoffset
-          mul   y2
-          add   esi, eax
-   @ll:   mov   ecx, ebx
-          movzx eax, byte ptr [esi]
-   @@1:   add   esi, 4
-          movzx edx, byte ptr [esi]
-          add   eax, edx
-          dec   ecx
-          jnz   @@1
-          mov   [edi], eax
-          sub   esi, itmp
-          mov   ecx, ebx
-          movzx eax, byte ptr [esi]
-   @@2:   add   esi, 4
-          movzx edx, byte ptr [esi]
-          add   eax, edx
-          dec   ecx
-          jnz   @@2
-          mov   [edi + 4], eax
-          sub   esi, itmp
-          mov   ecx, ebx
-          movzx eax, byte ptr [esi]
-   @@3:   add   esi, 4
-          movzx edx, byte ptr [esi]
-          add   eax, edx
-          dec   ecx
-          jnz   @@3
-          mov   [edi + 8], eax
-          add   edi, 12
-          add   esi, 2
-          dec   w2
-          jnz   @ll
-          dec   y2
-          jns   @@0
-          pop  esi
-          pop  edi
-          pop  edx
-          pop  ecx
-          pop  ebx
-          pop  eax
-        end;
-        PBh := PByte(I1BMPstartSL + I1BMPoffset * y);
-        asm         //sum columns
-          push eax
-          push ebx
-          push ecx
-          push edx
-          push edi
-          push esi
-          mov   eax, ImageScale
-          dec   eax
-          mov   y2, eax
-          mov   edx, PC1
-          mov   ebx, wid
-          mov   w2, ebx
-          shl   ebx, 2
-          lea   ebx, [ebx * 2 + ebx]
-          mov   edi, PBh
-   @ll:   mov   ecx, y2
-          mov   esi, edx
-          mov   eax, [esi]
-   @@1:   add   esi, ebx
-          add   eax, [esi]
-          dec   ecx
-          jnz   @@1
-          add   eax, a
-          div   b
-          mov   [edi], al
-          add   edx, 4
-          mov   ecx, y2
-          mov   esi, edx
-          mov   eax, [esi]
-   @@2:   add   esi, ebx
-          add   eax, [esi]
-          dec   ecx
-          jnz   @@2
-          add   eax, a
-          div   b
-          mov   [edi + 1], al
-          add   edx, 4
-          mov   ecx, y2
-          mov   esi, edx
-          mov   eax, [esi]
-   @@3:   add   esi, ebx
-          add   eax, [esi]
-          dec   ecx
-          jnz   @@3
-          add   eax, a
-          div   b
-          mov   [edi + 2], al
-          add   edx, 4
-          add   edi, 4
-          dec   w2
-          jnz   @ll
-          pop  esi
-          pop  edi
-          pop  edx
-          pop  ecx
-          pop  ebx
-          pop  eax
+        blockStride := scale * 4;
+        for x := 0 to wid - 1 do
+        begin
+          sumB := 0;
+          sumG := 0;
+          sumR := 0;
+          srcRow := PB1 + x * blockStride;
+          for sy := 0 to scale - 1 do
+          begin
+            srcPix := srcRow + sy * mFSIoffset;
+            for sx := 0 to scale - 1 do
+            begin
+              sumB := sumB + srcPix[0];
+              sumG := sumG + srcPix[1];
+              sumR := sumR + srcPix[2];
+              Inc(srcPix, 4);
+            end;
+          end;
+          dest := PBh + x * 4;
+          dest[0] := Byte((sumB + a) div b);
+          dest[1] := Byte((sumG + a) div b);
+          dest[2] := Byte((sumR + a) div b);
         end;
       end;
     end;
@@ -844,7 +591,6 @@ begin
     Mand3DForm.Image1.Picture.Bitmap.EndUpdate(False);
 {$ENDIF}
     Mand3DForm.Image1.Picture.Bitmap.Modified := True;
-    SetLength(Buf, 0);
 end;
 
 procedure MakeZbufBMP(var BMP: TBitmap);
@@ -1306,660 +1052,187 @@ begin
 end;
                                //eax        edx
 function ColToSVecFlipRBc4(c: T4Cardinal): T4SVec;
-asm
-    push ebx
-    push esi
-    push edi
-    add  esp, -16
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 2]       //dereferenz
-    mov  ecx, [ecx + 2]
-    mov  esi, [esi + 2]
-    mov  edi, [edi + 2]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fstp dword [edx + 48]
-    fstp dword [edx + 32]
-    fstp dword [edx + 16]
-    fstp dword [edx]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 1]       //dereferenz
-    mov  ecx, [ecx + 1]
-    mov  esi, [esi + 1]
-    mov  edi, [edi + 1]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fstp dword [edx + 52]
-    fstp dword [edx + 36]
-    fstp dword [edx + 20]
-    fstp dword [edx + 4]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx]       //dereferenz
-    mov  ecx, [ecx]
-    mov  esi, [esi]
-    mov  edi, [edi]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    xor  eax, eax
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    mov  [edx + 12], eax
-    mov  [edx + 28], eax
-    mov  [edx + 44], eax
-    mov  [edx + 60], eax
-    fstp dword [edx + 56]
-    fstp dword [edx + 40]
-    fstp dword [edx + 24]
-    fstp dword [edx + 8]
-    add  esp, 16
-    pop  edi
-    pop  esi
-    pop  ebx
+var
+  i: Integer;
+  col: Cardinal;
+begin
+  for i := 0 to 3 do
+  begin
+    col := PCardinal(PtrUInt(c[i]))^;
+    Result[i][0] := (col shr 16) and $FF;
+    Result[i][1] := (col shr 8) and $FF;
+    Result[i][2] := col and $FF;
+    Result[i][3] := 0;
+  end;
 end;
                           //eax        edx   ecx
 procedure ColToSVecSSE2(c: T4Cardinal; sv, svout: TPSVec);
-asm                                   //CVTDQ2PS: sse2 - 4 ints to 4 singles
-    MOVDQU xmm5, [edx]                //PSRLDQ: sse2 - xmm1, imm8 Shift xmm1 right by imm8 while shifting in 0s.
-    add esp, -16
-    mov edx, [eax]
-    mov edx, [edx]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov eax, [eax + 12]
-    mov edx, [edx]
-    mov eax, [eax]
-    mov [esp + 8], edx
-    mov [esp + 12], eax
-    movss  xmm0, s1d255
-    MOVDQU xmm1, [esp]  //[eax]  4 cardinal colors
-    MOVDQU xmm4, sva1
-    MOVDQA xmm2, xmm1                   //todo: use input pointers, load vals before
-    MOVDQA xmm3, xmm1
-    PSRLDQ xmm2, 1          //green
-    PSRLDQ xmm3, 2          //blue
-    shufps xmm0, xmm0, 0
-    andps  xmm1, xmm4       //red  or $FF000000FF000000FF000000FF
-    andps  xmm2, xmm4
-    andps  xmm3, xmm4
-    mulps  xmm5, xmm0
-    CVTDQ2PS xmm1, xmm1
-    CVTDQ2PS xmm2, xmm2
-    CVTDQ2PS xmm3, xmm3
-    mulps  xmm1, xmm5
-    mulps  xmm2, xmm5
-    mulps  xmm3, xmm5
-
-    MOVLHPS xmm4, xmm1   //HADDD   L1,.. (H,L)
-    movhlps xmm4, xmm3   //L1,H3
-    shufps  xmm3, xmm1, $E4 //H1,L3
-    MOVHLPS xmm0, xmm2   //..,H2
-    addps  xmm4, xmm3    //11,33
-    addps  xmm0, xmm2    //..,22
-    pshufd xmm5, xmm4, $B1   //can't copy 1 dw to more than 1 dest!
-    pshufd xmm2, xmm0, $B1
-    addps  xmm5, xmm4    //3,1
-    addss  xmm2, xmm0    //.,2
-
-    movups [ecx], xmm5              // r,.,b
-    movss  [ecx + 4], xmm2          // .,g,.
-    add esp, 16
+var
+  i: Integer;
+  col: Cardinal;
+  w, r, g, b: Single;
+  sumR, sumG, sumB: Single;
+begin
+  sumR := 0;
+  sumG := 0;
+  sumB := 0;
+  for i := 0 to 3 do
+  begin
+    col := PCardinal(PtrUInt(c[i]))^;
+    r := (col shr 16) and $FF;
+    g := (col shr 8) and $FF;
+    b := col and $FF;
+    w := sv^[i] * s1d255;
+    sumR := sumR + r * w;
+    sumG := sumG + g * w;
+    sumB := sumB + b * w;
+  end;
+  svout^[0] := sumR;
+  svout^[1] := sumG;
+  svout^[2] := sumB;
+  svout^[3] := 0;
 end;
 
 procedure ColToSVecSqrSSE2(c: T4Cardinal; sv, svout: TPSVec);  //svout := sumof([0..3] cardinal colors * sv[0..3])
 const scmul: Single = 1 / 65025;
-asm                         // eax       edx   ecx
-    MOVDQU xmm5, [edx]
-    add esp, -16
-    mov edx, [eax]
-    mov edx, [edx]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov eax, [eax + 12]
-    mov edx, [edx]
-    mov eax, [eax]
-    mov [esp + 8], edx
-    mov [esp + 12], eax
-    movss  xmm0, scmul
-    MOVDQU xmm1, [esp]
-    MOVDQU xmm4, sva1
-    MOVDQA xmm2, xmm1
-    MOVDQA xmm3, xmm1
-    PSRLDQ xmm2, 1
-    PSRLDQ xmm3, 2
-    shufps xmm0, xmm0, 0
-    andps  xmm1, xmm4
-    andps  xmm2, xmm4
-    andps  xmm3, xmm4
-    mulps  xmm5, xmm0
-    CVTDQ2PS xmm1, xmm1
-    CVTDQ2PS xmm2, xmm2
-    CVTDQ2PS xmm3, xmm3
-    mulps  xmm1, xmm1
-    mulps  xmm2, xmm2
-    mulps  xmm3, xmm3
-    mulps  xmm1, xmm5
-    mulps  xmm2, xmm5
-    mulps  xmm3, xmm5
-
-    MOVLHPS xmm4, xmm1   //HADDD   L1,.. (H,L)
-    movhlps xmm4, xmm3   //L1,H3
-    shufps  xmm3, xmm1, $E4 //H1,L3
-    MOVHLPS xmm0, xmm2   //..,H2
-    addps  xmm4, xmm3    //11,33
-    addps  xmm0, xmm2    //..,22
-    pshufd xmm5, xmm4, $B1   //can't copy 1 dw to more than 1 dest!
-    pshufd xmm2, xmm0, $B1
-    addps  xmm5, xmm4    //3,1
-    addss  xmm2, xmm0    //.,2
-
-    movups [ecx], xmm5              // r,.,b
-    movss  [ecx + 4], xmm2          // .,g,.
-    add esp, 16
+var
+  i: Integer;
+  col: Cardinal;
+  w, r, g, b: Single;
+  sumR, sumG, sumB: Single;
+begin
+  sumR := 0;
+  sumG := 0;
+  sumB := 0;
+  for i := 0 to 3 do
+  begin
+    col := PCardinal(PtrUInt(c[i]))^;
+    r := (col shr 16) and $FF;
+    g := (col shr 8) and $FF;
+    b := col and $FF;
+    w := sv^[i] * scmul;
+    sumR := sumR + r * r * w;
+    sumG := sumG + g * g * w;
+    sumB := sumB + b * b * w;
+  end;
+  svout^[0] := sumR;
+  svout^[1] := sumG;
+  svout^[2] := sumB;
+  svout^[3] := 0;
 end;
 
 procedure ColToSVecSqrSSE2_16(c: T4Cardinal; sv, svout: TPSVec);  //svout := sumof([0..3] cardinal colors * sv[0..3])
 const csmul: Single = 1 {255.0} / (65535.0 * 65535.0);
-asm
-    MOVDQU xmm5, [edx]
-    add esp, -16
-    mov edx, [eax]
-    mov edx, [edx]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov edx, [edx]
-    mov [esp + 8], edx
-    mov edx, [eax + 12]
-    mov edx, [edx]
-    mov [esp + 12], edx
-    movss  xmm0, csmul
-    MOVDQU xmm1, [esp]
-    MOVDQU xmm4, sva16
-    MOVDQA xmm2, xmm1
-    mov edx, [eax]
-    mov edx, [edx + 4]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx + 4]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov eax, [eax + 12]
-    mov edx, [edx + 4]
-    mov eax, [eax + 4]
-    mov [esp + 8], edx
-    mov [esp + 12], eax
-    MOVDQA xmm2, xmm1
-    MOVDQU xmm3, [esp]
-    PSRLDQ xmm2, 2
-    shufps xmm0, xmm0, 0
-    andps  xmm1, xmm4
-    andps  xmm2, xmm4
-    andps  xmm3, xmm4
-    mulps  xmm5, xmm0
-    CVTDQ2PS xmm1, xmm1
-    CVTDQ2PS xmm2, xmm2
-    CVTDQ2PS xmm3, xmm3
-    mulps  xmm1, xmm1
-    mulps  xmm2, xmm2
-    mulps  xmm3, xmm3
-    mulps  xmm1, xmm5
-    mulps  xmm2, xmm5
-    mulps  xmm3, xmm5
-
-    MOVLHPS xmm4, xmm1
-    movhlps xmm4, xmm3
-    shufps  xmm3, xmm1, $E4
-    MOVHLPS xmm0, xmm2
-    addps  xmm4, xmm3
-    addps  xmm0, xmm2
-    pshufd xmm5, xmm4, $B1
-    pshufd xmm2, xmm0, $B1
-    addps  xmm5, xmm4
-    addss  xmm2, xmm0
-
-    movups [ecx], xmm5              // r,.,b
-    movss  [ecx + 4], xmm2          // .,g,.
-    add esp, 16
+var
+  i: Integer;
+  base: PByte;
+  r, g, b: Single;
+  w, sumR, sumG, sumB: Single;
+begin
+  sumR := 0;
+  sumG := 0;
+  sumB := 0;
+  for i := 0 to 3 do
+  begin
+    base := PByte(PtrUInt(c[i]));
+    r := PWord(base + 4)^;
+    g := PWord(base + 2)^;
+    b := PWord(base)^;
+    w := sv^[i] * csmul;
+    sumR := sumR + r * r * w;
+    sumG := sumG + g * g * w;
+    sumB := sumB + b * b * w;
+  end;
+  svout^[0] := sumR;
+  svout^[1] := sumG;
+  svout^[2] := sumB;
+  svout^[3] := 0;
 end;
 
 procedure ColToSVecSSE2_16(c: T4Cardinal; sv, svout: TPSVec);  //svout := sumof([0..3] cardinal colors * sv[0..3])
 const csmul: Single = 1 {255.0} / 65535.0;
-asm
-    MOVDQU xmm5, [edx]
-    add esp, -16
-    mov edx, [eax]
-    mov edx, [edx]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov edx, [edx]
-    mov [esp + 8], edx
-    mov edx, [eax + 12]
-    mov edx, [edx]
-    mov [esp + 12], edx
-    movss  xmm0, csmul
-    MOVDQU xmm1, [esp]
-    MOVDQU xmm4, sva16
-    MOVDQA xmm2, xmm1
-    mov edx, [eax]
-    mov edx, [edx + 4]
-    mov [esp], edx
-    mov edx, [eax + 4]
-    mov edx, [edx + 4]
-    mov [esp + 4], edx
-    mov edx, [eax + 8]
-    mov eax, [eax + 12]
-    mov edx, [edx + 4]
-    mov eax, [eax + 4]
-    mov [esp + 8], edx
-    mov [esp + 12], eax
-    MOVDQA xmm2, xmm1
-    MOVDQU xmm3, [esp]
-    PSRLDQ xmm2, 2
-    shufps xmm0, xmm0, 0
-    andps  xmm1, xmm4
-    andps  xmm2, xmm4
-    andps  xmm3, xmm4
-    mulps  xmm5, xmm0
-    CVTDQ2PS xmm1, xmm1
-    CVTDQ2PS xmm2, xmm2
-    CVTDQ2PS xmm3, xmm3
-    mulps  xmm1, xmm5
-    mulps  xmm2, xmm5
-    mulps  xmm3, xmm5
-
-    MOVLHPS xmm4, xmm1
-    movhlps xmm4, xmm3
-    shufps  xmm3, xmm1, $E4
-    MOVHLPS xmm0, xmm2
-    addps  xmm4, xmm3
-    addps  xmm0, xmm2
-    pshufd xmm5, xmm4, $B1
-    pshufd xmm2, xmm0, $B1
-    addps  xmm5, xmm4
-    addss  xmm2, xmm0
-
-    movups [ecx], xmm5              // r,.,b
-    movss  [ecx + 4], xmm2          // .,g,.
-    add esp, 16
+var
+  i: Integer;
+  base: PByte;
+  r, g, b: Single;
+  w, sumR, sumG, sumB: Single;
+begin
+  sumR := 0;
+  sumG := 0;
+  sumB := 0;
+  for i := 0 to 3 do
+  begin
+    base := PByte(PtrUInt(c[i]));
+    r := PWord(base + 4)^;
+    g := PWord(base + 2)^;
+    b := PWord(base)^;
+    w := sv^[i] * csmul;
+    sumR := sumR + r * w;
+    sumG := sumG + g * w;
+    sumB := sumB + b * w;
+  end;
+  svout^[0] := sumR;
+  svout^[1] := sumG;
+  svout^[2] := sumB;
+  svout^[3] := 0;
 end;
 
 function ColToSVecFlipRBc4sqr(c: T4Cardinal): T4SVec;
-asm
-    push ebx
-    push esi
-    push edi
-    add  esp, -16
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 2]       //dereferenz
-    mov  ecx, [ecx + 2]
-    mov  esi, [esi + 2]
-    mov  edi, [edi + 2]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    fld  s1d255
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(0)
-    fmul st, st(4)
-    fstp dword [edx + 48]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 32]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 16]
-    fmul st, st(0)
-    fmul st, st(1)
-    fstp dword [edx]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 1]       //dereferenz
-    mov  ecx, [ecx + 1]
-    mov  esi, [esi + 1]
-    mov  edi, [edi + 1]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(0)
-    fmul st, st(4)
-    fstp dword [edx + 52]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 36]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 20]
-    fmul st, st(0)
-    fmul st, st(1)
-    fstp dword [edx + 4]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx]       //dereferenz
-    mov  ecx, [ecx]
-    mov  esi, [esi]
-    mov  edi, [edi]
-    and  ebx, $FF
-    and  ecx, $FF
-    and  esi, $FF
-    and  edi, $FF
-    xor  eax, eax
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    mov  [edx + 12], eax
-    fmul st, st(0)
-    mov  [edx + 28], eax
-    mov  [edx + 44], eax
-    fmul st, st(4)
-    mov  [edx + 60], eax
-    fstp dword [edx + 56]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 40]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 24]
-    fmul st, st(0)
-    fmulp
-    fstp dword [edx + 8]
-    add  esp, 16
-    pop  edi
-    pop  esi
-    pop  ebx
+var
+  i: Integer;
+  col: Cardinal;
+  r, g, b: Single;
+begin
+  for i := 0 to 3 do
+  begin
+    col := PCardinal(PtrUInt(c[i]))^;
+    r := (col shr 16) and $FF;
+    g := (col shr 8) and $FF;
+    b := col and $FF;
+    Result[i][0] := r * r * s1d255;
+    Result[i][1] := g * g * s1d255;
+    Result[i][2] := b * b * s1d255;
+    Result[i][3] := 0;
+  end;
 end;
                                    // eax         edx
 function ColToSVecFlipRBc4sqr16(c: T4Cardinal): T4SVec;
 const cdmul: Double = 255.0 / (65535.0 * 65535.0);
-asm
-    push ebx
-    push esi
-    push edi
-    add  esp, -16
-    mov  ebx, [eax]       //pointers
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 4]       //dereferenz
-    mov  ecx, [ecx + 4]
-    mov  esi, [esi + 4]
-    mov  edi, [edi + 4]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    fld  cdmul
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(0)
-    fmul st, st(4)
-    fstp dword [edx + 48]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 32]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 16]
-    fmul st, st(0)
-    fmul st, st(1)
-    fstp dword [edx]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 2]       //dereferenz
-    mov  ecx, [ecx + 2]
-    mov  esi, [esi + 2]
-    mov  edi, [edi + 2]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]        //loads signed integer, therefore 16 bit direct iload would fail
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(0)
-    fmul st, st(4)
-    fstp dword [edx + 52]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 36]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 20]
-    fmul st, st(0)
-    fmul st, st(1)
-    fstp dword [edx + 4]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx]       //dereferenz
-    mov  ecx, [ecx]
-    mov  esi, [esi]
-    mov  edi, [edi]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    xor  eax, eax
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    mov  [edx + 12], eax
-    mov  [edx + 28], eax
-    fmul st, st(0)
-    mov  [edx + 44], eax
-    fmul st, st(4)
-    mov  [edx + 60], eax
-    fstp dword [edx + 56]
-    fmul st, st(0)
-    fmul st, st(3)
-    fstp dword [edx + 40]
-    fmul st, st(0)
-    fmul st, st(2)
-    fstp dword [edx + 24]
-    fmul st, st(0)
-    fmulp
-    fstp dword [edx + 8]
-    add  esp, 16
-    pop  edi
-    pop  esi
-    pop  ebx
+var
+  i: Integer;
+  base: PByte;
+  r, g, b: Double;
+begin
+  for i := 0 to 3 do
+  begin
+    base := PByte(PtrUInt(c[i]));
+    r := PWord(base + 4)^;
+    g := PWord(base + 2)^;
+    b := PWord(base)^;
+    Result[i][0] := r * r * cdmul;
+    Result[i][1] := g * g * cdmul;
+    Result[i][2] := b * b * cdmul;
+    Result[i][3] := 0;
+  end;
 end;
 
 function ColToSVecFlipRBc416(c: T4Cardinal): T4SVec;
-asm
-    push ebx
-    push esi
-    push edi
-    add  esp, -16
-    mov  ebx, [eax]       //pointers
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 4]       //dereferenz
-    mov  ecx, [ecx + 4]
-    mov  esi, [esi + 4]
-    mov  edi, [edi + 4]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    fld  d1d256
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(4)
-    fstp dword [edx + 48]
-    fmul st, st(3)
-    fstp dword [edx + 32]
-    fmul st, st(2)
-    fstp dword [edx + 16]
-    fmul st, st(1)
-    fstp dword [edx]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx + 2]       //dereferenz
-    mov  ecx, [ecx + 2]
-    mov  esi, [esi + 2]
-    mov  edi, [edi + 2]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]        //loads signed integer, therefore 16 bit direct iload would fail
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(4)
-    fstp dword [edx + 52]
-    fmul st, st(3)
-    fstp dword [edx + 36]
-    fmul st, st(2)
-    fstp dword [edx + 20]
-    fmul st, st(1)
-    fstp dword [edx + 4]
-    mov  ebx, [eax]
-    mov  ecx, [eax + 4]
-    mov  esi, [eax + 8]
-    mov  edi, [eax + 12]
-    mov  ebx, [ebx]       //dereferenz
-    mov  ecx, [ecx]
-    mov  esi, [esi]
-    mov  edi, [edi]
-    and  ebx, $FFFF
-    and  ecx, $FFFF
-    and  esi, $FFFF
-    and  edi, $FFFF
-    xor  eax, eax
-    mov  [esp], ebx
-    mov  [esp + 4], ecx
-    mov  [esp + 8], esi
-    mov  [esp + 12], edi
-    fild dword [esp]
-    fild dword [esp + 4]
-    fild dword [esp + 8]
-    fild dword [esp + 12]
-    fmul st, st(4)
-    mov  [edx + 12], eax
-    mov  [edx + 28], eax
-    mov  [edx + 44], eax
-    mov  [edx + 60], eax
-    fstp dword [edx + 56]
-    fmul st, st(3)
-    fstp dword [edx + 40]
-    fmul st, st(2)
-    fstp dword [edx + 24]
-    fmulp
-    fstp dword [edx + 8]
-    add  esp, 16
-    pop  edi
-    pop  esi
-    pop  ebx
+var
+  i: Integer;
+  base: PByte;
+  r, g, b: Single;
+begin
+  for i := 0 to 3 do
+  begin
+    base := PByte(PtrUInt(c[i]));
+    r := PWord(base + 4)^;
+    g := PWord(base + 2)^;
+    b := PWord(base)^;
+    Result[i][0] := r * d1d256;
+    Result[i][1] := g * d1d256;
+    Result[i][2] := b * d1d256;
+    Result[i][3] := 0;
+  end;
 end;
 
 function FracA(d: Double): Double;

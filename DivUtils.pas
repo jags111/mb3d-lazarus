@@ -129,6 +129,21 @@ implementation
 
 uses SysUtils, Math, formulas, Forms, HeaderTrafos, Mand, Graphics, MB3DMaps;
 
+{$IFDEF FPC}
+{$IFDEF WINDOWS}
+{$IF NOT Declared(PF_MMX_INSTRUCTIONS_AVAILABLE)}
+const
+  PF_MMX_INSTRUCTIONS_AVAILABLE    = 3;
+  PF_XMMI_INSTRUCTIONS_AVAILABLE   = 6;
+  PF_XMMI64_INSTRUCTIONS_AVAILABLE = 10;
+{$IFEND}
+
+{$IF NOT Declared(IsProcessorFeaturePresent)}
+function IsProcessorFeaturePresent(Feature: Cardinal): LongBool; stdcall; external 'kernel32.dll';
+{$IFEND}
+{$ENDIF}
+{$ENDIF}
+
 {$IFNDEF FPC}{$CODEALIGN 16}{$ENDIF}
 
 procedure SaveHeaderPointers(Header: TPMandHeader10; var p6: TP6);
@@ -554,29 +569,11 @@ begin
 end;
 
 function ColToSVecFlipRBc(c: Cardinal): TSVec;
-{begin
-    Result[0] := ((c shr 16) and $FF);
-    Result[1] := ((c shr 8) and $FF);
-    Result[2] := (c and $FF);    }
-asm
-    add  esp, -4
-    mov  ecx, eax
-    shr  ecx, 16
-    and  ecx, $FF
-    mov  [esp], ecx
-    fild dword [esp]
-    fstp dword [edx]
-    mov  ecx, eax
-    shr  ecx, 8
-    and  ecx, $FF
-    mov  [esp], ecx
-    fild dword [esp]
-    fstp dword [edx + 4]
-    and  eax, $FF
-    mov  [esp], eax
-    fild dword [esp]
-    fstp dword [edx + 8]
-    pop  edx  
+begin
+    Result[0] := (c shr 16) and $FF;
+    Result[1] := (c shr 8) and $FF;
+    Result[2] := c and $FF;
+    Result[3] := 0;
 end;
 
 function ColToSVecFlipRB_word(w3: TP3word): TSVec;
@@ -607,34 +604,11 @@ end;
 end;    }
 
 function ColAToSVecFlipRBc(c: Cardinal): TSVec;
-{begin
+begin
     Result[0] := (c shr 16) and $FF;
     Result[1] := (c shr 8) and $FF;
-    Result[2] := c and $FF);
-    Result[3] := c shr 24;   }
-asm
-    mov  ecx, eax
-    shr  ecx, 24
-    push ecx
-    fild dword [esp]
-    fstp dword [edx + 12]
-    mov  ecx, eax
-    shr  ecx, 16
-    and  ecx, $FF
-    mov  [esp], ecx
-    fild dword [esp]
-    fstp dword [edx]
-    mov  ecx, eax
-    shr  ecx, 8
-    and  ecx, $FF
-    mov  [esp], ecx
-    fild dword [esp]
-    fstp dword [edx + 4]
-    and  eax, $FF
-    mov  [esp], eax
-    fild dword [esp]
-    fstp dword [edx + 8]
-    pop  edx
+    Result[2] := c and $FF;
+    Result[3] := (c shr 24) and $FF;
 end;
 
 function DiscFreeMB(disc: String; var FreeMB: Integer): LongBool;
@@ -777,43 +751,15 @@ begin
 end;
 
 function SVecToColNoScale(sv: TSVec): Cardinal;
-{begin                       // eax      eax
+begin
     sv := mMinMaxSVec(0, 255, sv);
-    Result := Round(sv[0]) or (Round(sv[1]) shl 8) or (Round(sv[2]) shl 16);  }
-asm
-  add esp, -16
-  push 0
-  push $437f0000
-  lea edx, [esp + 8]
-  call [mMinMaxSVec]
-  fld dword [esp]
-  fistp word [esp]
-  fld dword [esp + 4]
-  fistp word [esp + 1]
-  fld dword [esp + 8]
-  fistp word [esp + 2]
-  mov eax, [esp]
-  add esp, 16
+    Result := Round(sv[0]) or (Round(sv[1]) shl 8) or (Round(sv[2]) shl 16);
 end;
 
 function SVecToColNoScaleFlipXZ(var sv: TSVec): Cardinal;
-{begin                            //eax           eax
+begin
     sv := mMinMaxSVec(0, 255, sv);
-    Result := Round(sv[2]) or (Round(sv[1]) shl 8) or (Round(sv[0]) shl 16);}
-asm
-  add esp, -16
-  push 0
-  push $437f0000
-  lea edx, [esp + 8]     //2x pushed, +8 is esp..esp+16 for svec
-  call [mMinMaxSVec]     //mMinMaxSVec(const smin, smax: Single; const V1: TSVec): TSVec;   ret8
-  fld dword [esp + 8]    //                ebp+12, ebp+8,             eax           edx
-  fistp word [esp + 8]
-  fld dword [esp + 4]
-  fistp word [esp + 9]
-  fld dword [esp]
-  fistp word [esp + 10]
-  mov eax, [esp + 8]
-  add esp, 16
+    Result := Round(sv[2]) or (Round(sv[1]) shl 8) or (Round(sv[0]) shl 16);
 end;
 
 function SVecToCol(sv: TSVec): Cardinal;
@@ -855,36 +801,16 @@ end;
 
 procedure MinMaxClip15bit(var s: Single; var w: Word);
 const s32767: Single = 32767;
-asm
-   cmp   SupportSSE, 0
-   jz    @@1
-   movss  xmm0, [eax]
-   xorps  xmm1, xmm1
-   minss  xmm0, s32767
-   maxss  xmm0, xmm1
-   cvtss2si eax, xmm0
-   mov   word [edx], ax
-   ret
-@@1:
-   fld   dword [eax]
-   ftst
-   fnstsw ax
-   and   ah, 41H
-   jz    @biggerThanZero
-   fstp  st(0)
-   mov   word [edx], 0
-   jmp   @e
-@biggerThanZero:
-   fcom  s32767
-   fnstsw ax
-   shr   ah, 1
-   jc    @SmallerThanS3
-   fstp  st(0)
-   mov   word [edx], 32767
-   jmp   @e
-@SmallerThanS3:
-   fistp word [edx]
-@e:
+var
+  v: Single;
+begin
+    v := s;
+    if v <= 0 then
+      w := 0
+    else if v >= s32767 then
+      w := 32767
+    else
+      w := Round(v);
 end;
 
 {function LnXP1(const X: Extended): Extended;
@@ -1448,176 +1374,43 @@ begin
     Result := StrToInt(Trim(s));
 end;
 
-function CPUID_Supported: Boolean;
-asm
-  pushfd
-  pop eax
-  mov edx, eax
-  xor eax, $200000
-  push eax
-  popfd
-  pushfd
-  pop eax
-  xor eax, edx
-  setnz al
-end;
-
-function GetCPUID(AInfoRequired: Integer): TRegisters;
-asm
-  push ebx
-  push esi
-  mov esi, edx
-  cpuid
-  mov TRegisters[esi].RegEAX, eax
-  mov TRegisters[esi].RegEBX, ebx
-  mov TRegisters[esi].RegECX, ecx
-  mov TRegisters[esi].RegEDX, edx
-  pop esi
-  pop ebx
-end;
-
-Procedure CPU_Supported;
-var LReg: TRegisters;
+function CPUFeaturePresent(Feature: Integer): Boolean;
 begin
   try
-    if CPUID_Supported then
-    begin
-      LReg := GetCPUID(1);
-      SupportMMX   := (LReg.RegEDX and $800000)  <> 0;
-      SupportSSE   := (LReg.RegEDX and $2000000) <> 0;
-      SupportSSE2  := (LReg.RegEDX and $4000000) <> 0;
-      SupportSSE3  := (LReg.RegECX and 1) <> 0;
-      SupportSSSE3 := (LReg.RegECX and $200) <> 0;
-      SupportSSE41 := (LReg.RegECX and $80000) <> 0;
-      hasSIMDlevel := (Integer(SupportSSE2) and 1) or ((Integer(SupportSSE3) and 1) shl 1)
-        or ((Integer(SupportSSSE3) and 1) shl 2) or ((Integer(SupportSSE41) and 1) shl 3);
-    end;
+    Result := IsProcessorFeaturePresent(Feature);
   except
+    Result := False;
   end;
 end;
 
+Procedure CPU_Supported;
+begin
+  SupportMMX  := CPUFeaturePresent(PF_MMX_INSTRUCTIONS_AVAILABLE);
+  SupportSSE  := CPUFeaturePresent(PF_XMMI_INSTRUCTIONS_AVAILABLE);
+  SupportSSE2 := CPUFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE);
+  {$IF Declared(PF_SSE3_INSTRUCTIONS_AVAILABLE)}
+  SupportSSE3 := CPUFeaturePresent(PF_SSE3_INSTRUCTIONS_AVAILABLE);
+  {$ELSE}
+  SupportSSE3 := False;
+  {$IFEND}
+  {$IF Declared(PF_SSSE3_INSTRUCTIONS_AVAILABLE)}
+  SupportSSSE3 := CPUFeaturePresent(PF_SSSE3_INSTRUCTIONS_AVAILABLE);
+  {$ELSE}
+  SupportSSSE3 := False;
+  {$IFEND}
+  {$IF Declared(PF_SSE4_1_INSTRUCTIONS_AVAILABLE)}
+  SupportSSE41 := CPUFeaturePresent(PF_SSE4_1_INSTRUCTIONS_AVAILABLE);
+  {$ELSE}
+  SupportSSE41 := False;
+  {$IFEND}
+  hasSIMDlevel := (Integer(SupportSSE2) and 1) or ((Integer(SupportSSE3) and 1) shl 1)
+    or ((Integer(SupportSSSE3) and 1) shl 2) or ((Integer(SupportSSE41) and 1) shl 3);
+end;
+
 procedure FastMove(const Source; var Dest; count: Integer);
-{$IFDEF FPC}
 begin
   System.Move(Source, Dest, count);
 end;
-{$ELSE}
-asm
-  cmp     eax, edx
-  je      @@Exit
-  cmp     ecx, 32
-  ja      @@LargeMove  //Count > 32 or Count < 0
-  sub     ecx, 8
-  jg      @@SmallMove
-@@TinyMove:            //0..8 Byte Move
-  jmp     dword [@@JumpTable + 32 + ecx * 4]
-@@SmallMove:           //9..32 Byte Move
-  fild    qword [eax + ecx]
-  fild    qword [eax]
-  cmp     ecx, 8
-  jle     @@Small16
-  fild    qword [eax + 8]
-  cmp     ecx, 16
-  jle     @@Small24
-  fild    qword [eax + 16]
-  fistp   qword [edx + 16]
-@@Small24:
-  fistp   qword [edx + 8]
-@@Small16:
-  fistp   qword [edx]
-  fistp   qword [edx + ecx]
-@@Exit:
-  ret
-  nop                 //4-Byte Align JumpTable
-  nop
-@@JumpTable:
-  dd      @@Exit, @@M01, @@M02, @@M03, @@M04, @@M05, @@M06, @@M07, @@M08
-@@LargeForwardMove:
-  push    edx
-  fild    qword [eax]
-  lea     eax, [eax + ecx - 8]
-  lea     ecx, [ecx + edx - 8]
-  fild    qword [eax]                        //fp stack check error
-  push    ecx
-  neg     ecx
-  and     edx, -8
-  lea     ecx, [ecx + edx + 8]
-  pop     edx
-@FwdLoop:
-  fild    qword [eax + ecx]
-  fistp   qword [edx + ecx]
-  add     ecx, 8
-  jl      @FwdLoop
-  fistp   qword [edx]
-  pop     edx
-  fistp   qword [edx]
-  ret
-@@LargeMove:
-  jng     @@LargeDone  // Count < 0
-  cmp     eax, edx
-  ja      @@LargeForwardMove
-  sub     edx, ecx
-  cmp     eax, edx
-  lea     edx, [edx + ecx]
-  jna     @@LargeForwardMove
-  sub     ecx, 8
-  push    ecx
-  fild    qword [eax + ecx]
-  fild    qword [eax]
-  add     ecx, edx
-  and     ecx, -8
-  sub     ecx, edx
-@BwdLoop:
-  fild    qword [eax + ecx]
-  fistp   qword [edx + ecx]
-  sub     ecx, 8
-  jg      @BwdLoop
-  pop     ecx
-  fistp   qword [edx]
-  fistp   qword [edx + ecx]
-@@LargeDone:
-  ret
-@@M01:
-  movzx   ecx, [eax]
-  mov     [edx], cl
-  ret
-@@M02:
-  movzx   ecx, word [eax]
-  mov     [edx], cx
-  ret
-@@M03:
-  mov     cx, [eax]
-  mov     al, [eax + 2]
-  mov     [edx], cx
-  mov     [edx + 2], al
-  ret
-@@M04:
-  mov     ecx, [eax]
-  mov     [edx], ecx
-  ret
-@@M05:
-  mov     ecx, [eax]
-  mov     al, [eax + 4]
-  mov     [edx], ecx
-  mov     [edx + 4], al
-  ret
-@@M06:
-  mov     ecx, [eax]
-  mov     ax, [eax + 4]
-  mov     [edx], ecx
-  mov     [edx + 4], ax
-  ret
-@@M07:
-  mov     ecx, [eax]
-  mov     eax, [eax + 3]
-  mov     [edx], ecx
-  mov     [edx + 3], eax
-  ret
-@@M08:
-  fild    qword [eax]
-  fistp   qword [edx]
-end;
-{$ENDIF}
 
 
 Initialization

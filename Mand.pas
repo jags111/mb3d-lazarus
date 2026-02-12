@@ -176,6 +176,7 @@ type
     SpeedButton28: TSpeedButton;
     SaveDialog1: TSaveDialog;
     SpeedButton29: TSpeedButton;
+    SpeedButton36: TSpeedButton;
     Button19: TButton;
     Button20: TButton;
     Label34: TLabel;
@@ -287,6 +288,7 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure Timer1Timer(Sender: TObject);
     procedure Button3Click(Sender: TObject);
+    procedure Button4MouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Timer3Timer(Sender: TObject);
     procedure Timer4Timer(Sender: TObject);
     procedure Button4Click(Sender: TObject);
@@ -363,6 +365,7 @@ type
     procedure CheckBox14Click(Sender: TObject);
     procedure Timer2Timer(Sender: TObject);
     procedure SpeedButton35Click(Sender: TObject);
+    procedure SpeedButton36Click(Sender: TObject);
     procedure Panel2MouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure N11Click(Sender: TObject);
@@ -448,6 +451,8 @@ type
     procedure TriggerRepaintDraw(R: TRect);
     procedure SetEdit16Text;
     procedure SaveCurrParamAsM3P( const Filename: String; const DoMakeHeader: boolean = True);
+    procedure SaveCurrParamAsJSON(const Filename: String; const DoMakeHeader: boolean = True);
+    procedure BatchConvertParameters;
   protected
     procedure WmThreadReady(var Msg: TMessage); message WM_ThreadReady;
   public
@@ -552,7 +557,7 @@ uses Math, DivUtils, ImageProcess, ClipBrd, ShellAPI, FileCtrl, formulas,
      HeaderTrafos, Calc, IniDirsForm, FormulaGUI, Navigator, PostProcessForm,
      DOF, CalcHardShadow, AmbHiQ, BatchForm, Undo, CommDlg, VoxelExport,
      calcBlocky, CalcSR, Tiling, MonteCarloForm, TextBox, pngimage, ColorPick,
-     uMapCalcWindow, FormulaCompiler, MutaGenGUI, VisualThemesGUI
+     uMapCalcWindow, FormulaCompiler, MutaGenGUI, VisualThemesGUI, fpjson, base64
      {$IFNDEF FPC}, Themes{$ENDIF},
      MapSequencesGUI, MapSequences, BulbTracer2UI, ScriptUI, HeightMapGenUI,
      ZBuf16BitGenUI;
@@ -1724,6 +1729,8 @@ begin
     FormatSettings.DecimalSeparator  := '.';
     notAllButtonsUp   := True;
     ScrollBox1.DoubleBuffered := True;
+    Constraints.MaxWidth := 1200;
+    Constraints.MaxHeight := 800;
     Image1.Transparent := False;
     Image1.Picture.Bitmap.Transparent := False;
 {$IFNDEF FPC}
@@ -2451,13 +2458,383 @@ begin
   CheckIOError(3);
 end;
 
+procedure TMand3DForm.SaveCurrParamAsJSON(const Filename: String; const DoMakeHeader: boolean = True);
+var
+  TmpFile, JsonFile: String;
+  FS: TFileStream;
+  Payload: AnsiString;
+  Root, Summary, FormulaObj, CameraObj, LightObj, ItemObj: TJSONObject;
+  FormulasArr, OptionsArr, MatrixArr, TBPosArr, LightSrcArr, LColsArr, IColsArr: TJSONArray;
+  HeaderRaw, HAddonRaw, LightRaw: AnsiString;
+  Buffer: array of Byte;
+  I, J: Integer;
+  LV: TVec3D;
+  function EncodeMemory(Ptr: Pointer; const Size: Integer): String;
+  var
+    S: AnsiString;
+  begin
+    if (Ptr = nil) or (Size <= 0) then
+      Exit('');
+    SetLength(S, Size);
+    Move(Ptr^, S[1], Size);
+    Result := EncodeStringBase64(S);
+  end;
+begin
+  if DoMakeHeader then
+    MakeHeader;
+
+  TmpFile := IncludeTrailingPathDelimiter(GetTempDir) + 'mb3d_' + IntToStr(GetTickCount64) + '.m3p';
+  SaveCurrParamAsM3P(TmpFile, False);
+  try
+    FS := TFileStream.Create(TmpFile, fmOpenRead or fmShareDenyWrite);
+    try
+      SetLength(Buffer, FS.Size);
+      if Length(Buffer) > 0 then
+        FS.ReadBuffer(Buffer[0], Length(Buffer));
+    finally
+      FS.Free;
+    end;
+
+    SetLength(Payload, Length(Buffer));
+    if Length(Buffer) > 0 then
+      Move(Buffer[0], Payload[1], Length(Buffer));
+
+    Root := TJSONObject.Create;
+    try
+      Summary := TJSONObject.Create;
+      Summary.Add('mand_id', MHeader.MandId);
+      Summary.Add('width', MHeader.Width);
+      Summary.Add('height', MHeader.Height);
+      Summary.Add('iterations', MHeader.Iterations);
+      Summary.Add('minimum_iterations', MHeader.MinimumIterations);
+      Summary.Add('options_word', MHeader.iOptions);
+      Summary.Add('new_options', MHeader.bNewOptions);
+      Summary.Add('color_on_it', MHeader.bColorOnIt);
+      Summary.Add('z_start', MHeader.dZstart);
+      Summary.Add('z_end', MHeader.dZend);
+      Summary.Add('zoom', MHeader.dZoom);
+      Summary.Add('r_stop', MHeader.RStop);
+      Summary.Add('x_mid', MHeader.dXmid);
+      Summary.Add('y_mid', MHeader.dYmid);
+      Summary.Add('z_mid', MHeader.dZmid);
+      Summary.Add('fov_y', MHeader.dFOVy);
+      Summary.Add('de_stop', MHeader.sDEstop);
+      Summary.Add('is_julia', MHeader.bIsJulia);
+      Summary.Add('j_x', MHeader.dJx);
+      Summary.Add('j_y', MHeader.dJy);
+      Summary.Add('j_z', MHeader.dJz);
+      Summary.Add('j_w', MHeader.dJw);
+      Summary.Add('stereo_mode', MHeader.bStereoMode);
+      Summary.Add('stereo_screen_width', MHeader.StereoScreenWidth);
+      Summary.Add('stereo_screen_distance', MHeader.StereoScreenDistance);
+      Summary.Add('stereo_min_distance', MHeader.StereoMinDistance);
+      Summary.Add('tiling_options', MHeader.TilingOptions);
+      Summary.Add('camera_rot_xw', MHeader.dXWrot);
+      Summary.Add('camera_rot_yw', MHeader.dYWrot);
+      Summary.Add('camera_rot_zw', MHeader.dZWrot);
+      Summary.Add('reflects_calc_time', MHeader.iReflectsCalcTime);
+      Summary.Add('f_mix_pow', MHeader.sFmixPow);
+      Summary.Add('tr_index', MHeader.sTRIndex);
+      Summary.Add('tr_scattering', MHeader.sTRscattering);
+      Summary.Add('mc_options', MHeader.MCoptions);
+      Summary.Add('mc_diff_reflects', MHeader.MCdiffReflects);
+      Summary.Add('ssao_border_mirror_size', MHeader.bSSAO24BorderMirrorSize);
+      Summary.Add('amb_calc_time', MHeader.iAmbCalcTime);
+      Summary.Add('normals_on_de', MHeader.bNormalsOnDE);
+      Summary.Add('calculate_hard_shadow', MHeader.bCalculateHardShadow);
+      Summary.Add('steps_after_de_stop', MHeader.bStepsafterDEStop);
+      Summary.Add('mc_last_y', MHeader.MClastY);
+      Summary.Add('calc_1hs_soft', MHeader.bCalc1HSsoft);
+      Summary.Add('avg_de_steps', MHeader.iAvrgDEsteps);
+      Summary.Add('avg_its', MHeader.iAvrgIts);
+      Summary.Add('planar_optic', MHeader.bPlanarOptic);
+      Summary.Add('calc_amb_shadow_auto', MHeader.bCalcAmbShadowAutomatic);
+      Summary.Add('navi_min_dist', MHeader.sNaviMinDist);
+      Summary.Add('step_width', MHeader.dStepWidth);
+      Summary.Add('vary_destop_on_fov', MHeader.bVaryDEstopOnFOV);
+      Summary.Add('hs_calculated', MHeader.bHScalculated);
+      Summary.Add('dof_z_sharp', MHeader.sDOFZsharp);
+      Summary.Add('dof_clip_r', MHeader.sDOFclipR);
+      Summary.Add('dof_aperture', MHeader.sDOFaperture);
+      Summary.Add('cut_option', MHeader.bCutOption);
+      Summary.Add('calc_dof_type', MHeader.bCalcDOFtype);
+      Summary.Add('zstep_div', MHeader.mZstepDiv);
+      Summary.Add('mc_depth', MHeader.MCDepth);
+      Summary.Add('ssao_rcount', MHeader.SSAORcount);
+      Summary.Add('ao_de_dithering', MHeader.AODEdithering);
+      Summary.Add('image_scale_mode', MHeader.bImageScale);
+      Summary.Add('dfog_it', MHeader.bDFogIt);
+      Summary.Add('mc_soft_shadow_radius', ShortFloatToSingle(@MHeader.MCSoftShadowRadius));
+      Summary.Add('hs_max_length_multiplier', MHeader.HSmaxLengthMultiplier);
+      Summary.Add('ray_step_limiter', MHeader.sRaystepLimiter);
+      Summary.Add('mc_saturation', MHeader.bMCSaturation);
+      Summary.Add('amb_shadow_threshold', MHeader.sAmbShadowThreshold);
+      Summary.Add('calc_time', MHeader.iCalcTime);
+      Summary.Add('calc_hs_time', MHeader.iCalcHStime);
+      Summary.Add('calc_ns_on_zbuf_auto', MHeader.byCalcNsOnZBufAuto);
+      Summary.Add('sr_amount', MHeader.SRamount);
+      Summary.Add('calc_sr_automatic', MHeader.bCalcSRautomatic);
+      Summary.Add('sr_reflection_count', MHeader.SRreflectioncount);
+      Summary.Add('color_mul', MHeader.sColorMul);
+      Summary.Add('color2_option', MHeader.byColor2Option);
+      Summary.Add('vol_light_nr', MHeader.bVolLightNr);
+      Summary.Add('calc3d', MHeader.bCalc3D);
+      Summary.Add('slice_calc', MHeader.bSliceCalc);
+      Summary.Add('cut_x', MHeader.dCutX);
+      Summary.Add('cut_y', MHeader.dCutY);
+      Summary.Add('cut_z', MHeader.dCutZ);
+      Summary.Add('transmission_absorption', MHeader.sTransmissionAbsorption);
+      Summary.Add('deao_max_l', MHeader.sDEAOmaxL);
+      Summary.Add('de_comb_s', MHeader.sDEcombS);
+      Summary.Add('dof_z_sharp2', MHeader.sDOFZsharp2);
+      Summary.Add('max_its', MHeader.iMaxIts);
+      Summary.Add('max_its_f2', MHeader.iMaxItsF2);
+      Summary.Add('de_mix_color_option', MHeader.DEmixColorOption);
+      Summary.Add('mc_contrast', MHeader.MCcontrast);
+      Summary.Add('m3d_version', MHeader.sM3dVersion);
+      Summary.Add('ui_theme', IniVal[35]);
+
+      CameraObj := TJSONObject.Create;
+      CameraObj.Add('x_mid', MHeader.dXmid);
+      CameraObj.Add('y_mid', MHeader.dYmid);
+      CameraObj.Add('z_mid', MHeader.dZmid);
+      CameraObj.Add('zoom', MHeader.dZoom);
+      CameraObj.Add('fov_y', MHeader.dFOVy);
+      CameraObj.Add('xw_rot', MHeader.dXWrot);
+      CameraObj.Add('yw_rot', MHeader.dYWrot);
+      CameraObj.Add('zw_rot', MHeader.dZWrot);
+      CameraObj.Add('z_start', MHeader.dZstart);
+      CameraObj.Add('z_end', MHeader.dZend);
+      CameraObj.Add('step_width', MHeader.dStepWidth);
+      CameraObj.Add('ray_step_limiter', MHeader.sRaystepLimiter);
+      CameraObj.Add('de_stop', MHeader.sDEstop);
+      CameraObj.Add('r_stop', MHeader.RStop);
+      MatrixArr := TJSONArray.Create;
+      for I := 0 to 2 do
+        for J := 0 to 2 do
+          MatrixArr.Add(MHeader.hVGrads[I, J]);
+      CameraObj.Add('view_matrix_3x3', MatrixArr);
+      Summary.Add('camera', CameraObj);
+
+      LightObj := TJSONObject.Create;
+      LightObj.Add('var_col_zpos', MHeader.Light.VarColZpos);
+      LightObj.Add('roughness_factor', MHeader.Light.RoughnessFactor);
+      LightObj.Add('color_map', MHeader.Light.bColorMap);
+      LightObj.Add('additional_options', MHeader.Light.AdditionalOptions);
+      LightObj.Add('tb_options', MHeader.Light.TBoptions);
+      LightObj.Add('fine_col_adj1', MHeader.Light.FineColAdj1);
+      LightObj.Add('fine_col_adj2', MHeader.Light.FineColAdj2);
+      LightObj.Add('pic_offset_x', MHeader.Light.PicOffsetX);
+      LightObj.Add('pic_offset_y', MHeader.Light.PicOffsetY);
+      LightObj.Add('pic_offset_z', MHeader.Light.PicOffsetZ);
+      LightObj.Add('dyn_fog_r', MHeader.Light.DynFogR);
+      LightObj.Add('dyn_fog_g', MHeader.Light.DynFogG);
+      LightObj.Add('dyn_fog_b', MHeader.Light.DynFogB);
+      LightObj.Add('dyn_fog_col2', RGBtoCardinal(MHeader.Light.DynFogCol2));
+      LightObj.Add('amb_col', RGBtoCardinal(MHeader.Light.AmbCol));
+      LightObj.Add('amb_col2', RGBtoCardinal(MHeader.Light.AmbCol2));
+      LightObj.Add('depth_col', RGBtoCardinal(MHeader.Light.DepthCol));
+      LightObj.Add('depth_col2', RGBtoCardinal(MHeader.Light.DepthCol2));
+      LightObj.Add('bg_filename', GetStringFromLightFilename(MHeader.Light.BGbmp));
+      TBPosArr := TJSONArray.Create;
+      for I := 3 to 11 do
+        TBPosArr.Add(MHeader.Light.TBpos[I]);
+      LightObj.Add('tb_pos_3_to_11', TBPosArr);
+
+      LightSrcArr := TJSONArray.Create;
+      for I := 0 to 5 do
+      begin
+        ItemObj := TJSONObject.Create;
+        ItemObj.Add('index', I);
+        ItemObj.Add('loption', MHeader.Light.Lights[I].Loption);
+        ItemObj.Add('lfunction', MHeader.Light.Lights[I].LFunction);
+        ItemObj.Add('lamp', MHeader.Light.Lights[I].Lamp);
+        ItemObj.Add('lcolor', Int64(RGBtoCardinal(MHeader.Light.Lights[I].Lcolor)));
+        ItemObj.Add('lightmap_nr', MHeader.Light.Lights[I].LightMapNr);
+        LV[0] := D7BtoDouble(MHeader.Light.Lights[I].LXpos);
+        LV[1] := D7BtoDouble(MHeader.Light.Lights[I].LYpos);
+        LV[2] := D7BtoDouble(MHeader.Light.Lights[I].LZpos);
+        ItemObj.Add('x', LV[0]);
+        ItemObj.Add('y', LV[1]);
+        ItemObj.Add('z', LV[2]);
+        ItemObj.Add('additional_byte_ex', MHeader.Light.Lights[I].AdditionalByteEx);
+        ItemObj.Add('free_byte', MHeader.Light.Lights[I].FreeByte);
+        LightSrcArr.Add(ItemObj);
+      end;
+      LightObj.Add('lights', LightSrcArr);
+
+      LColsArr := TJSONArray.Create;
+      for I := 0 to 9 do
+      begin
+        ItemObj := TJSONObject.Create;
+        ItemObj.Add('index', I);
+        ItemObj.Add('position', MHeader.Light.LCols[I].Position);
+        ItemObj.Add('color_dif', Int64(MHeader.Light.LCols[I].ColorDif));
+        ItemObj.Add('color_spe', Int64(MHeader.Light.LCols[I].ColorSpe));
+        LColsArr.Add(ItemObj);
+      end;
+      LightObj.Add('lcols', LColsArr);
+
+      IColsArr := TJSONArray.Create;
+      for I := 0 to 3 do
+      begin
+        ItemObj := TJSONObject.Create;
+        ItemObj.Add('index', I);
+        ItemObj.Add('position', MHeader.Light.ICols[I].Position);
+        ItemObj.Add('color', Int64(MHeader.Light.ICols[I].Color));
+        IColsArr.Add(ItemObj);
+      end;
+      LightObj.Add('icols', IColsArr);
+
+      Summary.Add('light', LightObj);
+
+      FormulasArr := TJSONArray.Create;
+      for I := 0 to 5 do
+      begin
+        FormulaObj := TJSONObject.Create;
+        FormulaObj.Add('index', I);
+        FormulaObj.Add('fnr', HAddon.Formulas[I].iFnr);
+        FormulaObj.Add('it_count', HAddon.Formulas[I].iItCount);
+        FormulaObj.Add('name', CustomFtoStr(HAddon.Formulas[I].CustomFname));
+        OptionsArr := TJSONArray.Create;
+        for J := 0 to 15 do
+          OptionsArr.Add(HAddon.Formulas[I].dOptionValue[J]);
+        FormulaObj.Add('option_values', OptionsArr);
+        FormulaObj.Add('option_count', HAddon.Formulas[I].iOptionCount);
+        OptionsArr := TJSONArray.Create;
+        for J := 0 to 15 do
+          OptionsArr.Add(HAddon.Formulas[I].byOptionType[J]);
+        FormulaObj.Add('option_types', OptionsArr);
+        FormulasArr.Add(FormulaObj);
+      end;
+      Summary.Add('formulas', FormulasArr);
+
+      Root.Add('format', 'mb3d_parameter_json');
+      Root.Add('version', 1);
+      Root.Add('binary_format', 'm3p_base64');
+      Root.Add('summary', Summary);
+      Root.Add('m3p_base64', EncodeStringBase64(Payload));
+      HeaderRaw := EncodeMemory(@MHeader, SizeOf(MHeader));
+      HAddonRaw := EncodeMemory(@HAddon, SizeOf(HAddon));
+      LightRaw := EncodeMemory(@MHeader.Light, SizeOf(MHeader.Light));
+      Root.Add('header_base64', HeaderRaw);
+      Root.Add('haddon_base64', HAddonRaw);
+      Root.Add('light_base64', LightRaw);
+
+      JsonFile := ChangeFileExtSave(Filename, '.json');
+      with TStringList.Create do
+      try
+        Text := Root.FormatJSON;
+        SaveToFile(JsonFile);
+      finally
+        Free;
+      end;
+    finally
+      Root.Free;
+    end;
+  finally
+    if FileExists(TmpFile) then
+      DeleteFile(TmpFile);
+  end;
+end;
+
+procedure TMand3DForm.BatchConvertParameters;
+var
+  DlgRes: Integer;
+  SrcToJSON: Boolean;
+  OldOpts: TOpenOptions;
+  OldFilter, OldTitle: String;
+  OutDir, InFile, OutFile, TmpRestore: String;
+  I, OKCount, FailCount: Integer;
+begin
+  DlgRes := MessageDlg('Batch convert parameters:'#13#10 +
+                       'Yes = m3p -> json'#13#10 +
+                       'No = json -> m3p',
+                       mtConfirmation, [mbYes, mbNo, mbCancel], 0);
+  if DlgRes = mrCancel then
+    Exit;
+  SrcToJSON := DlgRes = mrYes;
+
+  if not SelectDirectory('Select output folder', '', OutDir) then
+    Exit;
+  OutDir := IncludeTrailingPathDelimiter(OutDir);
+
+  OldOpts := OpenDialog1.Options;
+  OldFilter := OpenDialog1.Filter;
+  OldTitle := OpenDialog1.Title;
+  try
+    OpenDialog1.Options := OpenDialog1.Options + [ofAllowMultiSelect, ofFileMustExist];
+    if SrcToJSON then
+      OpenDialog1.Filter := 'Mandelbulb Parameters (*.m3p)|*.m3p'
+    else
+      OpenDialog1.Filter := 'JSON Parameters (*.json)|*.json';
+    OpenDialog1.Title := 'Select parameter files to convert';
+    if not OpenDialog1.Execute then
+      Exit;
+
+    TmpRestore := IncludeTrailingPathDelimiter(GetTempDir) + 'mb3d_restore_' + IntToStr(GetTickCount64) + '.m3p';
+    SaveCurrParamAsM3P(TmpRestore, True);
+    try
+      OKCount := 0;
+      FailCount := 0;
+      for I := 0 to OpenDialog1.Files.Count - 1 do
+      begin
+        InFile := OpenDialog1.Files[I];
+        if not LoadParameter(MHeader, InFile, False) then
+        begin
+          Inc(FailCount);
+          Continue;
+        end;
+        if SrcToJSON then
+        begin
+          OutFile := OutDir + ChangeFileExt(ExtractFileName(InFile), '.json');
+          SaveCurrParamAsJSON(OutFile, False);
+        end
+        else
+        begin
+          OutFile := OutDir + ChangeFileExt(ExtractFileName(InFile), '.m3p');
+          SaveCurrParamAsM3P(OutFile, False);
+        end;
+        Inc(OKCount);
+      end;
+    finally
+      LoadParameter(MHeader, TmpRestore, False);
+      if FileExists(TmpRestore) then
+        DeleteFile(TmpRestore);
+      SetEditsFromHeader;
+      allPreSetsUp;
+      LightAdjustForm.SetLightFromHeader(MHeader);
+    end;
+
+    OutMessage('Batch convert finished. Success: ' + IntToStr(OKCount) + ', Failed: ' + IntToStr(FailCount));
+  finally
+    OpenDialog1.Options := OldOpts;
+    OpenDialog1.Filter := OldFilter;
+    OpenDialog1.Title := OldTitle;
+  end;
+end;
+
 procedure TMand3DForm.Button4Click(Sender: TObject);  // save parameter
 begin
   if SaveDialog2.Execute then
   begin
-    SaveCurrParamAsM3P( SaveDialog2.FileName );
+    if SameText(ExtractFileExt(SaveDialog2.FileName), '.json') or (SaveDialog2.FilterIndex = 2) then
+      SaveCurrParamAsJSON(SaveDialog2.FileName)
+    else
+      SaveCurrParamAsM3P(SaveDialog2.FileName);
     SetSaveDialogNames(SaveDialog2.FileName);
   end;
+end;
+
+procedure TMand3DForm.Button4MouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbRight then
+    BatchConvertParameters;
+end;
+
+procedure TMand3DForm.SpeedButton36Click(Sender: TObject);
+begin
+  BatchConvertParameters;
 end;
 
 procedure TMand3DForm.Button5Click(Sender: TObject);  // open parameter
@@ -3031,11 +3408,15 @@ begin
       if Width + Mpos.x - MStartPos.X >= Constraints.MinWidth then
       begin
         newWidth    := Width + Mpos.x - MStartPos.X;
+        if (Constraints.MaxWidth > 0) and (newWidth > Constraints.MaxWidth) then
+          newWidth := Constraints.MaxWidth;
         MStartPos.X := Mpos.X;
       end;
       if Height + Mpos.y - MStartPos.y >= Constraints.MinHeight then
       begin
         newHeight   := Height + Mpos.Y - MStartPos.Y;
+        if (Constraints.MaxHeight > 0) and (newHeight > Constraints.MaxHeight) then
+          newHeight := Constraints.MaxHeight;
         MStartPos.Y := Mpos.Y;
       end;
       if (Width <> newWidth) or (Height <> newHeight) then
@@ -3070,10 +3451,10 @@ begin
     if CheckBox15.Checked then ComboBox2.ItemIndex := StrToIntTry(IniVal[29], 2);
     if IniVal[24] <> '' then
     begin  //set pos+size
-      l := StrToIntTry(StrFirstWord(IniVal[24]), 65);
-      j := StrToIntTry(StrLastWord(IniVal[24]), 100);
-      w := Min(StrToIntTry(StrFirstWord(IniVal[25]), 779), 2000);
-      i := Min(StrToIntTry(StrLastWord(IniVal[25]), 671), 1200);
+      l := Max(1, StrToIntTry(StrFirstWord(IniVal[24]), 65));
+      j := Max(1, StrToIntTry(StrLastWord(IniVal[24]), 100));
+      w := Max(Constraints.MinWidth, Min(StrToIntTry(StrFirstWord(IniVal[25]), 779), 1200));
+      i := Max(Constraints.MinHeight, Min(StrToIntTry(StrLastWord(IniVal[25]), 671), 800));
       SetBounds(l, j, w, i);
     end;
     if TryStrToInt(IniVal[13], i) then Label23.Caption := IntToStr(i);
@@ -3788,14 +4169,31 @@ begin
 end;
 
 procedure TMand3DForm.Button3Click(Sender: TObject);    //save BMP,PNG
-var i, c: Integer;
+var
+  i, c: Integer;
+  tmpBMP: TBitmap;
+  r: TRect;
 begin
     Val(IniVal[16], i, c);
     if c = 0 then SaveDialog6.FilterIndex := i + 1;
     if SaveDialog6.Execute then
     begin
       IniVal[16] := IntToStr(SaveDialog6.FilterIndex - 1);
-      SaveImageO(4 - SaveDialog6.FilterIndex * 2, SaveDialog6.FileName);
+      tmpBMP := TBitmap.Create;
+      try
+        tmpBMP.PixelFormat := pf24bit;
+        tmpBMP.SetSize(Image1.Width, Image1.Height);
+        r := Rect(0, 0, Image1.Width, Image1.Height);
+        tmpBMP.Canvas.CopyRect(r, Image1.Canvas, r);
+        case SaveDialog6.FilterIndex of
+          1: SaveBMP(SaveDialog6.FileName, tmpBMP, pf24bit);
+          2: SavePNG(SaveDialog6.FileName, tmpBMP, CheckBox13.Checked);
+        else
+          SaveBMP(SaveDialog6.FileName, tmpBMP, pf24bit);
+        end;
+      finally
+        tmpBMP.Free;
+      end;
       SetSaveDialogNames(SaveDialog6.FileName);
     end;
 end;

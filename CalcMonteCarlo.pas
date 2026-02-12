@@ -665,21 +665,15 @@ begin
 end;
 
 function TMCCalcThread.GetRand: Double;
-asm                                      //begin result := random; end;
+begin                                      //begin result := random; end;
 {$IFDEF DEBUG} {$Q-} {$R-} {$ENDIF}
-    imul edx, [eax + seed], $343FD
-    add  edx, $269EC3
-    mov  [eax + seed], edx
-    and  edx, $7FFFFFFF
-    push edx
-    fild dword [esp]
-    fmul dSeedMul
-    pop  edx
+    seed := Integer(LongWord(seed) * $343FD + $269EC3);
+    Result := (LongWord(seed) and $7FFFFFFF) * dSeedMul;
 {$IFDEF DEBUG} {$Q+} {$R+} {$ENDIF}
 end;
 
 function TMCCalcThread.GenSphereSVecOm: TSVec;    //fullsphere
-{var u, v, s, c, r: Single;              //edx
+var u, v, s, c, r: Single;              //edx
 begin
     if not bDoDoF then    //eax + bDoDOF       for poslights
     begin
@@ -694,36 +688,7 @@ begin
     Result[0] := r * c;
     Result[1] := r * s;
     Result[2] := 1 - 2 * v;
-    Result[3] := 0;   // }
-asm
-    cmp  dword [eax + TMCCalcThread.bDoDOF], 0
-    jnz  @@1
-    fld  dword [eax + TMCCalcThread.HaltonDiscY]
-    fld  dword [eax + TMCCalcThread.HaltonDiscX]
-    jmp  @@2
-@@1:
-    push edx
-    call GetRand
-    call GetRand
-    pop  edx
-@@2:
-    fmul PiM2
-    fsincos          //cos,sin,v
-    fld1
-    fsub st, st(3)
-    fmul st, st(3)
-    fsqrt
-    fadd st, st      //r,cos,sin,v
-    fmul st(2), st
-    fmulp            //c',s',v
-    fstp dword [edx]
-    fstp dword [edx + 4]
-    fadd st, st
-    fld1
-    fsubrp
-    fstp dword [edx + 8]
-    xor  eax, eax
-    mov  [edx + 12], eax    //}
+    Result[3] := 0;
 end;
 
 {function TMCCalcThread.GenSphereSVecOm: TSVec;    //hemisphere!

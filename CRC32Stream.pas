@@ -110,48 +110,7 @@ begin
 end;
 
 //------------------------------------------------------------------------------
-// Fast assembler method to perform actual crc-calculation.
-// IT IS IMPERATIVE THAT THE REGISTER CALLING CONVENTION IS USED!!!!
-{$IFDEF WIN32}
-procedure  TCrc32Stream.add(var data; datasize:longint); assembler; register;
-asm
- pushad
- // flat memory model, register calling convention : EAX=self, EDX=data, ECX=Datasize
- // edi -> self
- mov  edi, eax
- // esi -> data
- mov  esi, edx
- // ecx = counter (due to register calling convention)
- // if datasize=0 then exit
- jecxz @done
- // edx = self.crc
- mov  edx, [TCrc32Stream(edi).curcrc]
- // set direction forward
- cld
- // data loop
- @lp1:
-  // crc-calculation: c := (c shr 8) xor crctable[Byte(c) xor (bytearray1(data)[i])];
-  // reset eax
-  xor  eax, eax
-  // get next data byte into al (al=(bytearray1(data)[i]))
-  lodsb
-  // al = Byte(c) xor (bytearray1(data)[i])
-  xor al, dl
-  // calculate offset in crc-table
-  shl  eax, 2
-  mov  ebx, OFFSET CrcTable
-  add  ebx, eax
-  // get crc data
-  mov  eax, [ebx]
-  shr  edx, 8
-  xor  edx, eax
- loop @lp1
- // self.crc = edx
- mov [TCrc32Stream(edi).curcrc], edx
- @done:
- popad
-end;
-{$ELSE}
+// Fast method to perform actual crc-calculation (portable Pascal).
 procedure  TCrc32Stream.add(var data; datasize:longint);
 var
  lp1: integer;
@@ -159,7 +118,6 @@ begin
  for lp1:=0 to datasize-1 do
    curcrc := (curcrc shr 8) xor crctable[Byte(curcrc) xor (bytearray(data)[lp1])];
 end;
-{$ENDIF}
 
 //------------------------------------------------------------------------------
 // Reset the crc stream

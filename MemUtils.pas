@@ -37,22 +37,22 @@ type
     end;
 
 // Find byte in buffer, return position or -1 if not found
-function FastLocateByte(const Where; Start, BSize: Integer; What: Word): Integer; assembler; pascal;
+function FastLocateByte(const Where; Start, BSize: Integer; What: Word): Integer; pascal;
 // Find 2 bytes in buffer, return position or -1 if not found
-function FastLocate2Bytes(const Where; Start, BSize: Integer; What: Word): Integer; assembler; pascal;
+function FastLocate2Bytes(const Where; Start, BSize: Integer; What: Word): Integer; pascal;
 // Find 4 bytes in buffer at DWord boundaries. Return position or -1 if not found  >>>> UNTESTED <<<<
-function FastLocateDWord(var Where; BSize: Integer; What: LongInt): Integer; assembler; register;
+function FastLocateDWord(var Where; BSize: Integer; What: LongInt): Integer; register;
 
 // Fill dest with sizeof zeros
-procedure ZeroMem(var Dest; SizeOf: integer ); assembler; register;
-procedure FillDWord(var Dest; Count: Integer; Value: Cardinal); assembler; register;
+procedure ZeroMem(var Dest; SizeOf: integer ); register;
+procedure FillDWord(var Dest; Count: Integer; Value: Cardinal); register;
 
 // Reverse byte order
-function GetSwap2(A: Word): Word; assembler; register;
-function GetSwap4(A: Cardinal): Cardinal; assembler; register;
-procedure Swap4(var A: Cardinal); assembler; register;
+function GetSwap2(A: Word): Word; register;
+function GetSwap4(A: Cardinal): Cardinal; register;
+procedure Swap4(var A: Cardinal); register;
 
-procedure SwapDWords(var A,B); assembler; register;
+procedure SwapDWords(var A,B); register;
 
 function AllocMem(Size: Cardinal): Pointer;
 // Like FreeMem, but checks for nil and set to nil after freeing
@@ -79,185 +79,126 @@ begin
 end;
 
 // Find byte in buffer, return position or -1 if not found
-function FastLocateByte(const Where; Start, BSize: Integer; What: Word): Integer; assembler; pascal;
-asm
-  push edi
-  mov ecx, [bsize]
-  sub ecx, [start]
-  jz @notfound       // No data to search
-  mov edi, [where]
-  add edi, [start]
-  mov ax, [what]
-  @search:
-  repne scasb
-  je @found
-  @notfound:
-  mov eax, -1
-  jmp @end
-  @found:
-  mov eax, edi
-  dec eax
-  sub eax, [where]
-  @end:
-  pop edi
+function FastLocateByte(const Where; Start, BSize: Integer; What: Word): Integer; pascal;
+var
+  P: PByte;
+  I, Len: Integer;
+  B: Byte;
+begin
+  Len := BSize - Start;
+  if Len <= 0 then
+    Exit(-1);
+  P := PByte(@Where);
+  Inc(P, Start);
+  B := Byte(What);
+  for I := 0 to Len - 1 do
+  begin
+    if P^ = B then
+      Exit(Start + I);
+    Inc(P);
+  end;
+  Result := -1;
 end;
 
-function FastLocate2Bytes(const where; start, bsize: integer; what: word):integer; assembler; pascal; far;
-asm
- push edi
- mov ecx, [bsize]
- sub ecx, [start]
- jz @notfound       // No data to search
- mov edi, [where]
- add edi, [start]
- mov ax, [what]
- @search:
- repne scasb
- je @found
- @notfound:
- mov eax, -1
- jmp @end
- @found:
- cmp [edi], ah
- jne @search
- mov eax, edi
- dec eax
- sub eax, [where]
- @end:
- pop edi
+function FastLocate2Bytes(const where; start, bsize: integer; what: word):integer; pascal; far;
+var
+  P: PByte;
+  I, MaxPos: Integer;
+  B0, B1: Byte;
+begin
+  MaxPos := BSize - 2;
+  if Start > MaxPos then
+    Exit(-1);
+  P := PByte(@Where);
+  Inc(P, Start);
+  B0 := Byte(What);
+  B1 := Byte(What shr 8);
+  for I := Start to MaxPos do
+  begin
+    if (P^ = B0) and ((P + 1)^ = B1) then
+      Exit(I);
+    Inc(P);
+  end;
+  Result := -1;
 end;
 
-function FastLocateDWord(var Where; BSize: Integer; What: LongInt): Integer; assembler; register;
-asm
- {eax=where; edx=bsize; ecx=what}
- push edi
- mov  edi, eax
- mov  eax, ecx
- mov  ecx, edx
- mov  edx, edi
- {edi=where; edx=where; eax=what; ecx=bsize}
- @search:
- repne scasd
- je @found
- @notfound:
- mov eax, -1
- jmp @end
- @found:
- mov eax, edi
- sub eax, edx
- shr eax, 2
- dec eax
-
- @end:
- pop  edi
+function FastLocateDWord(var Where; BSize: Integer; What: LongInt): Integer; register;
+var
+  P: PLongInt;
+  I: Integer;
+begin
+  if BSize <= 0 then
+    Exit(-1);
+  P := PLongInt(@Where);
+  for I := 0 to BSize - 1 do
+  begin
+    if P^ = What then
+      Exit(I);
+    Inc(P);
+  end;
+  Result := -1;
 end;
 
-procedure ZeroMem( var dest; sizeof: integer ); assembler; register;
-asm
-  { eax=dest; edx=sizeof }
-  push edi  { protect edi }
-
-  mov  edi, eax  { edi=@dest }
-
-  xor  eax, eax  { eax=0 }
-
-  { calc. no. of dwords to store and store them }
-  mov  ecx, edx
-  shr  ecx, 2
-  rep  stosd
-
-  { calc. no. of missing words and store them (actually this is bit 1) }
-  mov  ecx, edx
-  bt   ecx, 1
-  jnc  @stobyte
-  stosw
-
-  { calc. no. of missing bytes and store them (actually this is bit 0) }
-  @stobyte:
-  bt  ecx, 0
-  jnc @ende
-  stosb
-
- { memory block should be zeroed }
-  @ende:
-  pop edi
+procedure ZeroMem(var dest; sizeof: integer); register;
+begin
+  if SizeOf <= 0 then
+    Exit;
+  FillChar(Dest, SizeOf, 0);
 end;
 
 // Like FillChar, just with DWords
-procedure FillDWord(var Dest; Count: Integer; Value: Cardinal); assembler; register;
-asm
-  // eax=Dest; edx=Count; ecx=Value
-  push edi  // protect edi
-  mov  edi, eax  // edi=@dest
-  mov  eax, ecx  // eax=Value
-  mov  ecx, edx
-  rep  stosd
-  pop edi
+procedure FillDWord(var Dest; Count: Integer; Value: Cardinal); register;
+var
+  P: PCardinal;
+  I: Integer;
+begin
+  if Count <= 0 then
+    Exit;
+  P := PCardinal(@Dest);
+  for I := 0 to Count - 1 do
+  begin
+    P^ := Value;
+    Inc(P);
+  end;
 end;
 
 // Like standard fillchar
-procedure FastFillChar( var dest; sizeof: integer; fill: byte ); assembler; register;
-asm
-  { eax=dest; edx=sizeof; cl=fill }
-  push edi  { protect edi }
-
-  mov  edi, eax  { edi=@dest }
-
-  mov  ch, cl
-  mov  ax, cx
-  bswap eax
-  mov  ax, cx
-
-  { calc. no. of dwords to store and store them }
-  mov  ecx, edx
-  shr  ecx, 2
-  rep  stosd
-
-  { calc. no. of missing words and store them (actually this is bit 1) }
-  mov  ecx, edx
-  bt   ecx, 1
-  jnc  @stobyte
-  stosw
-
-  { calc. no. of missing bytes and store them (actually this is bit 0) }
-  @stobyte:
-  bt  ecx, 0
-  jnc @ende
-  stosb
-
- { memory block should be zeroed }
- @ende:
-  pop edi
+procedure FastFillChar(var dest; sizeof: integer; fill: byte); register;
+begin
+  if SizeOf <= 0 then
+    Exit;
+  FillChar(Dest, SizeOf, Fill);
 end;
 
-function GetSwap2(A: Word): Word; assembler; register;
-asm
-  mov cl, al
-  mov al, ah
-  mov ah, cl
+function GetSwap2(A: Word): Word; register;
+begin
+  Result := (A shr 8) or (A shl 8);
 end;
 
 // Reverse byte order
-procedure Swap4(var A: Cardinal); assembler; register;
-asm
-  mov   ecx, [eax]
-  bswap ecx
-  mov   [eax], ecx
+procedure Swap4(var A: Cardinal); register;
+begin
+  A := ((A and $000000FF) shl 24) or
+       ((A and $0000FF00) shl 8)  or
+       ((A and $00FF0000) shr 8)  or
+       ((A and $FF000000) shr 24);
 end;
 
-function GetSwap4(A: Cardinal): Cardinal; assembler; register;
-asm
-  bswap eax
+function GetSwap4(A: Cardinal): Cardinal; register;
+begin
+  Result := ((A and $000000FF) shl 24) or
+            ((A and $0000FF00) shl 8)  or
+            ((A and $00FF0000) shr 8)  or
+            ((A and $FF000000) shr 24);
 end;
 
-procedure SwapDWords(var A,B); assembler; register;
-asm
-  push  ebx
-  mov   ebx, [eax]
-  mov   ecx, [edx]
-  mov   [eax], ecx
-  mov   [edx], ebx
-  pop   ebx
+procedure SwapDWords(var A, B); register;
+var
+  T: Cardinal;
+begin
+  T := PCardinal(@A)^;
+  PCardinal(@A)^ := PCardinal(@B)^;
+  PCardinal(@B)^ := T;
 end;
 
 //==============================================================================================================================

@@ -128,137 +128,34 @@ end;  }
 
    // DotOf2VecNormalize(normals, LiVec, ViewVec);   //specular calc
 function DotOf2VecNormalize(norm, light, view: TPSVec): Single;
-{var d0, d1, d2: Double;  // eax,  edx,  ecx,         st
+var d2: Single;
 begin
-    d0 := V2[0] - V3[0];
-    d1 := V2[1] - V3[1];
-    d2 := V2[2] - V3[2];
-    Result := (V1[0] * d0 + V1[1] * d1 + V1[2] * d2) / Sqrt(Sqr(d0) + Sqr(d1) + Sqr(d2) + 0.01); // }
- //  reflectedray := SubtractVectors(@ViewVec, ScaleVector(normals, 2 * DotOfVectors(@normals, @ViewVec)));
- //  DotOfVectors(reflectedray, LiVec)
-{var d2: Single;
-begin
-//   Result := DotOfSVectors(V2^, SubtractSVectors(V3, ScaleSVector(V1^, 2 * DotOfSVectors(V1^, V3^))));
-   d2 := 2 * (norm[0]* view[0] + norm[1]* view[1] + norm[2]* view[2]);
+   // reflectedray = view - norm * 2*(norm.view), then dot with light
+   d2 := 2 * (norm[0] * view[0] + norm[1] * view[1] + norm[2] * view[2]);
    Result := light[0] * (view[0] - norm[0] * d2) + light[1] * (view[1] - norm[1] * d2) + light[2] * (view[2] - norm[2] * d2);
-end;  }
-asm
-  fld  dword [eax]
-  fld  dword [eax + 4]
-  fld  dword [eax + 8]  //norm2, norm1, norm0
-  fld  dword [ecx]
-  fmul st, st(3)
-  fld  dword [ecx + 4]
-  fmul st, st(3)
-  faddp
-  fld  dword [ecx + 8]
-  fmul st, st(2)
-  faddp
-  fadd st, st           //d2, norm2, norm1, norm0
-  fmul st(3), st
-  fmul st(2), st
-  fmulp                 //norm2', norm1', norm0'
-  fsubr dword [ecx + 8]
-  fmul dword [edx + 8]
-  fxch
-  fsubr dword [ecx + 4]
-  fmul dword [edx + 4]
-  faddp
-  fxch
-  fsubr dword [ecx]
-  fmul dword [edx]
-  faddp
 end;
- {
-asm
-  fld  dword [edx]
-  fsub dword [ecx]
-  fld  dword [edx + 4]
-  fsub dword [ecx + 4]
-  fld  dword [edx + 8]
-  fsub dword [ecx + 8] //d2,d1,d0
-  fld  st(2)
-  fmul st, st
-  fld  st(2)
-  fmul st, st
-  faddp
-  fld  st(1)
-  fmul st, st
-  faddp
-  fadd s001    //s01
-  fsqrt        //divi,d2,d1,d0
-  fxch st(3)   //d0,d2,d1,divi
-  fmul dword [eax]
-  fxch         //d2,d0',d1,divi
-  fmul dword [eax + 8]
-  faddp        //d2'+d0',d1,divi
-  fxch
-  fmul dword [eax + 4]
-  faddp
-  fdivrp
-end;   }
                          //  eax    edx                   ecx
 procedure calcAmbshadow(var dAmbS, sAmplitude: Single; PsiLight: TPsiLight5);
 const s1d16383: Single = 1/16383;
-{begin
+var shadow: Single;
+begin
+    if PsiLight.AmbShadow >= 16383 then
+      shadow := 1
+    else
+      shadow := Integer(PsiLight.AmbShadow) * s1d16383;
     if sAmplitude > 1 then
     begin
-      dAmbS := 1 - Integer(PsiLight.AmbShadow) * s1d16383;     // <0
-      dAmbS := dAmbS + (sAmplitude - 1) * (Sqr(dAmbS) - dAmbS);    //lin ipol between dAmbS and Sqr(dAmbS)
+      dAmbS := 1 - shadow;
+      dAmbS := dAmbS + (sAmplitude - 1) * (Sqr(dAmbS) - dAmbS);
     end
-    else dAmbS := 1 - sAmplitude * Integer(PsiLight.AmbShadow) * s1d16383; //}
-asm
-  fld1
-  cmp  word [ecx + 12], 16383
-  jl   @@2
-  fld1
-  jmp  @@3
-@@2:
-  fild word [ecx + 12]
-  fmul s1d16383
-@@3:
-  fld  dword [edx]      //Ampl, Shadow, 1
-  mov  edx, eax
-  fcom st(2)
-  fnstsw ax
-  shr ah, 1
-  jc  @@1
-  fxch
-  fsubr st, st(2)       //dAmbS, Ampl, 1
-  fxch                  //Ampl,dAmbS,1
-  fsubrp st(2), st      //dAmbS,Ampl-1
-  fld  st
-  fmul st, st
-  fsub st, st(1)        //Sqr(dAmbS)-dAmbS,dAmbS,Ampl-1
-  fmulp st(2), st
-  faddp
-  fstp dword [edx]
-  ret
-@@1:
-  fmulp
-  fsubp
-  fstp dword [edx]
+    else dAmbS := 1 - sAmplitude * shadow;
 end;
 
 function SqrSV255(const sv: TSVec): TSVec;
-{begin                 //eax          edx
+begin
     Result[0] := Sqr(sv[0]) * s1d255;
     Result[1] := Sqr(sv[1]) * s1d255;
-    Result[2] := Sqr(sv[2]) * s1d255;  }
-asm
-  fld  dword [eax]
-  fmul st, st
-  fld  dword [eax + 4]
-  fmul st, st
-  fld  dword [eax + 8]
-  fmul st, st
-  fld  s1d255
-  fmul st(3), st
-  fmul st(2), st
-  fmulp
-  fstp [edx + 8]
-  fstp [edx + 4]
-  fstp [edx]
+    Result[2] := Sqr(sv[2]) * s1d255;
 end;
 
                               // dtmp3 idif[0]
@@ -453,18 +350,9 @@ begin
 end;
 
 function ConvertVLight(Win: Integer): Integer;
-{begin
-    Result := (Win and $7F) shl ((Win shr 7) and $7);
-end;     }
-asm
-    push ecx
-    and  eax, $3FF
-    mov  ecx, eax
-    shr  ecx, 7
-    and  eax, $7F
-    shl  eax, cl
-    pop  ecx
-    mov  edx, eax
+begin
+    Win := Win and $3FF;
+    Result := (Win and $7F) shl (Win shr 7);
 end;
 
 procedure CalcPixelColor2(SL: PCardinal; PsiLight: TPsiLight5; PLVals: Pointer{TPLightVals}; PLV: TPPaintLightVals);
@@ -1559,30 +1447,10 @@ begin
 end;
                         //    eax    edx                 ecx              ebp+8
 function AddSVecWeight(const SPos, SPosPlus: TSVec; const Step: Integer): TSVec; //math3d:  procedure AddSVecWeight(V1, V2: TPSVec; W: Double);
-{begin
+begin
     Result[0] := Spos[0] + SPosPlus[0] * Step;
     Result[1] := Spos[1] + SPosPlus[1] * Step;
-    Result[2] := Spos[2] + SPosPlus[2] * Step;  }
-asm
-    push ecx
-    push ebx
-    mov  ebx, [ebp + 8]
-    mov  [ebp - 4], ecx
-    fld  dword [edx]
-    fld  dword [edx + 4]
-    fld  dword [edx + 8]
-    fild dword [ebp - 4]
-    fmul st(3), st
-    fmul st(2), st
-    fmulp
-    fadd dword [eax + 8]
-    fstp dword [ebx + 8]
-    fadd dword [eax + 4]
-    fstp dword [ebx + 4]
-    fadd dword [eax]
-    fstp dword [ebx]
-    pop  ebx
-    pop  ecx
+    Result[2] := Spos[2] + SPosPlus[2] * Step;
 end;
 
 {procedure FillPLVconstants(PLV: TPPaintLightVals);
@@ -2103,127 +1971,38 @@ end;
 
 procedure ScaleSVecHDR(sv1: TPSVec);
 const s09: Single = 0.9;
-{begin           //eax
+begin
     sv1[0] := sv1[0] / Sqrt(1 + Sqr(sv1[0] * s09));
     sv1[1] := sv1[1] / Sqrt(1 + Sqr(sv1[1] * s09));
-    sv1[2] := sv1[2] / Sqrt(1 + Sqr(sv1[2] * s09));  //}
-asm
-    cmp   SupportSSE, 0
-    jz    @@1
-    movss  xmm0, s09
-    movups xmm1, cSVec1
-    shufps xmm0, xmm0, 0
-    movups xmm2, dqword [eax]
-    movaps xmm3, xmm2
-    mulps  xmm2, xmm0
-    mulps  xmm2, xmm2
-    addps  xmm2, xmm1
-    rsqrtps xmm2, xmm2
-    mulps  xmm3, xmm2
-    movups dqword [eax], xmm3
-    ret
-@@1:
-    fld1
-    fld   s09
-    fld   dword [eax]
-    fmul  st, st(1)
-    fmul  st, st
-    fadd  st, st(2)
-    fsqrt
-    fdivr dword [eax]
-    fstp  dword [eax]
-    fld   dword [eax + 4]
-    fmul  st, st(1)
-    fmul  st, st
-    fadd  st, st(2)
-    fsqrt
-    fdivr dword [eax + 4]
-    fstp  dword [eax + 4]
-    fld   dword [eax + 8]
-    fmulp
-    fmul  st, st
-    faddp
-    fsqrt
-    fdivr dword [eax + 8]
-    fstp  dword [eax + 8]
+    sv1[2] := sv1[2] / Sqrt(1 + Sqr(sv1[2] * s09));
 end;
 
 procedure ScaleSingleHDR(var s: Single);
 const s09: Single = 0.9;
-      s1: Single = 1;
-asm
-    cmp   SupportSSE, 0
-    jz    @@1
-    movss  xmm0, dword [eax]
-    movss  xmm1, xmm0
-    mulss  xmm0, s09
-    mulss  xmm0, xmm0
-    addss  xmm0, s1
-    rsqrtss xmm0, xmm0
-    mulss  xmm1, xmm0
-    movss  dword [eax], xmm1
-    ret
-@@1:
-    fld1                     //x := x / Sqrt(Sqr(x * 0.9) + 1);
-    fld   dword [eax]
-    fmul  s09
-    fmul  st, st
-    faddp
-    fsqrt
-    fdivr dword [eax]
-    fstp  dword [eax]
+begin
+    s := s / Sqrt(Sqr(s * s09) + 1);
 end;
 
 procedure ScaleSingleHDRsqr(var s: Single);
-const s09: Single = 0.9;
-      s1: Single = 1;
-asm
-    cmp   SupportSSE, 0
-    jz    @@1
-    movss  xmm0, dword [eax]
-    mulss  xmm0, xmm0
-    movss  xmm1, xmm0
-    mulss  xmm0, s09
-    mulss  xmm0, xmm0
-    addss  xmm0, s1
-    rsqrtss xmm0, xmm0
-    mulss  xmm1, xmm0
-    sqrtss xmm1, xmm1
-    movss  dword [eax], xmm1
-    ret
-@@1:
-    fld   dword [eax]        //x := Sqrt(x*x / Sqrt(Sqr(x*x * 0.9) + 1));
-    fmul  st, st
-    fld   st                 //xx,xx
-    fmul  s09
-    fmul  st, st
-    fld1
-    faddp
-    fsqrt
-    fdivp
-    fsqrt
-    fstp  dword [eax]
+var xx: Single;
+begin
+    xx := s * s;
+    s := Sqrt(xx / Sqrt(Sqr(xx * 0.9) + 1));
 end;
 
 procedure SVec2ColSSE(sv1: TPSVec; pc: PCardinal);
-asm                 //  eax       edx
-    add   esp, -16
-    movups  xmm0, dqword [eax]
-    movups  xmm1, cSVec1
-    movups  xmm2, cSVec255
-    xorps   xmm3, xmm3
-    minps   xmm0, xmm1
-    maxps   xmm0, xmm3
-    mulps   xmm0, xmm2
-//    cvtps2pi qword [esp], xmm0  //only lower 2 values to mmx!
-    movups  [esp], xmm0
-    cvtss2si eax, xmm0
-    fld   dword [esp + 8]
-    fistp word [edx]
-    fld   dword [esp + 4]
-    fistp word [edx + 1]
-    mov   [edx + 2], al
-    add   esp, 16
+var r, g, b: Integer;
+    v: Single;
+begin
+    v := sv1[0]; if v < 0 then v := 0 else if v > 1 then v := 1;
+    r := Round(v * 255);
+    v := sv1[1]; if v < 0 then v := 0 else if v > 1 then v := 1;
+    g := Round(v * 255);
+    v := sv1[2]; if v < 0 then v := 0 else if v > 1 then v := 1;
+    b := Round(v * 255);
+    PByte(pc)^ := b;
+    PByte(PtrUInt(pc) + 1)^ := g;
+    PByte(PtrUInt(pc) + 2)^ := r;
 end;
 
   //   w := 0.4275;
@@ -2231,68 +2010,53 @@ end;
   // needs 3 iterations >>15bit 4its max precision!!! halley  w0.4275 start
   //  x := Power(Max(x, sftc), s1d3) + smul * (Min(x, sftc) - sftc);
 procedure LabCubicRootSSE(sv: TPSVec);
-const wstart: array[0..3] of Single = (0.4275, 0.4275, 0.4275, 0.4275);
-    sftc: array[0..3] of Single = (216/24389, 216/24389, 216/24389, 216/24389);
-    smul: array[0..3] of Single = (841/108, 841/108, 841/108, 841/108);
-asm
-    movups xmm0, [eax] //r
-    movaps xmm4, xmm0
-    movups xmm6, sftc
-    movups xmm1, wstart
-    maxps  xmm4, xmm6
-    movups xmm7, smul
-    movaps xmm5, xmm4
-    minps  xmm0, xmm6
-    addps  xmm5, xmm5  //2r
-    mov  edx, 3
-@ll: movaps xmm2, xmm1
-    mulps  xmm2, xmm2
-    mulps  xmm2, xmm1  //www
-    movaps xmm3, xmm2
-    addps  xmm3, xmm3
-    addps  xmm2, xmm5
-    addps  xmm3, xmm4
-    mulps  xmm1, xmm2
-    divps  xmm1, xmm3
-    dec  edx
-    jnz  @ll
-    subps  xmm0, xmm6
-    mulps  xmm0, xmm7
-    addps  xmm0, xmm1
-    movups [eax], xmm0
+const csftc: Single = 216/24389;
+    csmul: Single = 841/108;
+var i, j: Integer;
+    r, w, ww, twor: Single;
+begin
+    for i := 0 to 2 do
+    begin
+      r := sv[i];
+      if r > csftc then
+        w := r
+      else
+        w := csftc;
+      // Halley's method for cube root: 3 iterations, start w=0.4275
+      twor := 2 * w;
+      w := 0.4275;
+      for j := 1 to 3 do
+      begin
+        ww := w * w * w;
+        w := w * (ww + twor) / (2 * ww + sv[i]);
+      end;
+      // Add linear part for values below threshold
+      sv[i] := w + csmul * (Min(r, csftc) - csftc);
+    end;
 end;
 
 // for y := 1 to z do w := s4d3 * Sqrt(Sqrt(w*r)) - s1d3 * w;  //needs 3 iterations  0.0000537 w0.3661
-procedure LabCubicRoot2SSE(sv: TPSVec);                                         //rsqrtps less precise!
-const wstart: array[0..3] of Single = (0.3661, 0.3661, 0.3661, 0.3661);
-    sftc: array[0..3] of Single = (216/24389, 216/24389, 216/24389, 216/24389);
-    smul: array[0..3] of Single = (841/108, 841/108, 841/108, 841/108);
-    s1d3: array[0..3] of Single = (1/3, 1/3, 1/3, 1/3);
-    s4d3: array[0..3] of Single = (4/3, 4/3, 4/3, 4/3);
-asm
-    movups xmm0, [eax] //r
-    movaps xmm4, xmm0
-    movups xmm6, sftc
-    movups xmm1, wstart
-    movups xmm5, s4d3
-    movups xmm3, s1d3
-    maxps  xmm4, xmm6
-    movups xmm7, smul
-    minps  xmm0, xmm6
-    mov  edx, 3
-@ll: movaps xmm2, xmm1
-    mulps  xmm1, xmm4   //w*r
-    rsqrtps xmm1, xmm1
-    mulps  xmm2, xmm3
-    rsqrtps xmm1, xmm1
-    mulps  xmm1, xmm5
-    subps  xmm1, xmm2
-    dec  edx
-    jnz  @ll
-    subps  xmm0, xmm6
-    mulps  xmm0, xmm7
-    addps  xmm0, xmm1
-    movups [eax], xmm0
+procedure LabCubicRoot2SSE(sv: TPSVec);
+const csftc: Single = 216/24389;
+    csmul: Single = 841/108;
+    cs1d3: Single = 1/3;
+    cs4d3: Single = 4/3;
+var i, j: Integer;
+    r, w: Single;
+begin
+    for i := 0 to 2 do
+    begin
+      r := sv[i];
+      if r > csftc then
+        r := r
+      else
+        r := csftc;
+      // Cube root via rsqrt iteration: w = 4/3*sqrt(sqrt(w*r)) - 1/3*w
+      w := 0.3661;
+      for j := 1 to 3 do
+        w := cs4d3 * Sqrt(Sqrt(w * r)) - cs1d3 * w;
+      sv[i] := w + csmul * (Min(sv[i], csftc) - csftc);
+    end;
 end;
 
 procedure SVecRGB2Lab(sv1: TPSVec);
@@ -2320,22 +2084,18 @@ end;
        r := r*r*r;
        w := r + smul2 * (Min(w, sftc2) - sftc2);   }
 procedure LabPow3SSE(sv: TPSVec);
-const sftc: array[0..3] of Single = (6/29, 6/29, 6/29, 6/29);
-    smul: array[0..3] of Single = (108/841, 108/841, 108/841, 108/841);
-asm
-    movups xmm0, [eax] //r
-    movaps xmm4, xmm0
-    movups xmm6, sftc
-    maxps  xmm4, xmm6
-    movups xmm7, smul
-    movaps xmm5, xmm4
-    minps  xmm0, xmm6
-    mulps  xmm5, xmm5
-    subps  xmm0, xmm6
-    mulps  xmm5, xmm4  //rrr
-    mulps  xmm0, xmm7
-    addps  xmm0, xmm5
-    movups [eax], xmm0
+const csftc: Single = 6/29;
+    csmul: Single = 108/841;
+var i: Integer;
+    r, rh, rl: Single;
+begin
+    for i := 0 to 2 do
+    begin
+      r := sv[i];
+      if r > csftc then rh := r else rh := csftc;
+      if r < csftc then rl := r else rl := csftc;
+      sv[i] := rh * rh * rh + csmul * (rl - csftc);
+    end;
 end;
 
 procedure SVecLab2RGB(sv1: TPSVec);
